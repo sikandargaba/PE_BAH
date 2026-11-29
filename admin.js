@@ -114,6 +114,8 @@ async function adminTasks() {
     ["Assignments", (t) => (t.assignments || []).filter((a) => a.status === "active").map((a) => name(a.employee_id)).join(", ") || "—"],
     ["", (t) => h("div", { class: "actions" },
        h("button", { class: "small", text: "Edit", onclick: () => editReport(t) }),
+       t.report_kind === "dynamic" && t.status === "active" && ((((t.task_configs || {}).config || {}).remarks || {}).enabled === true)
+         ? remarksButton(t, () => { tab = "admin_tasks"; render(); }) : null,
        h("button", { class: "small", text: "Run Now", disabled: t.status !== "active" || t.execution_mode === "scheduled_only",
                      onclick: () => runNow(t) }),
        h("button", { class: "small secondary", text: "Excel only", title: "Run Now without any e-mail: the workbook is only stored under Reports",

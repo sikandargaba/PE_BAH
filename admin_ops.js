@@ -575,8 +575,12 @@ async function editDynamicTask(id) {
   const syncDef = () => { const x = defs.find((y) => y.id === f.def.value);
     defInfo.textContent = x ? `SAP reports: ${dynSourceText(x.config)} - ${(((x.config || {}).dynamic || {}).columns || []).length} output columns. ` +
                               "The definition itself is edited under Dynamic Reports." : ""; };
-  f.def.addEventListener("change", () => { f.upgrade.checked = false; syncDef(); });
-  syncDef();
+  // Remarks (optional): the identifier column is chosen from the output columns of the definition the task will run
+  const rem = remarksSettings(cfg, (c) => ((((c || {}).dynamic || {}).columns) || []).map((x) => x.heading).filter(Boolean));
+  const remFill = () => { const p = pendingDef(); rem.fill(p ? p.config : cfg); };
+  f.def.addEventListener("change", () => { f.upgrade.checked = false; syncDef(); remFill(); });
+  f.upgrade.addEventListener("change", remFill);
+  syncDef(); remFill();
   const upgradeRow = current && t.dynamic_report_version && current.version > t.dynamic_report_version
     ? h("div", { class: "span-2" }, field(`Use the report's latest version (${current.version}); this task runs version ${t.dynamic_report_version} until ticked`, f.upgrade)) : null;
 
@@ -597,8 +601,9 @@ async function editDynamicTask(id) {
     try {
       if (!f.name.value.trim()) throw new Error("Task name is required.");
       const pend = pendingDef();
-      const config = pend ? dynConfigForTask(pend) : cfg;
-      if (!config) throw new Error("Choose a dynamic report.");
+      const base = pend ? dynConfigForTask(pend) : cfg;
+      if (!base) throw new Error("Choose a dynamic report.");
+      const config = rem.apply(base);
       const to = rTo.values(), cc = rCc.values();
       if (rTo.pendingInvalid() || rCc.pendingInvalid()) throw new Error("Correct or remove the invalid e-mail addresses first.");
       if (f.eon.checked && !to.length) throw new Error("E-mail is enabled - add at least one 'To' recipient.");
@@ -645,6 +650,7 @@ async function editDynamicTask(id) {
       h("label", { class: "field" }, "Body", placeholderBar(f.ebody), f.ebody),
       h("div", { class: "grid-2" }, field("Send the report e-mail when the run succeeds", f.nsucc), field("Send a failure e-mail when the run fails", f.nfail)),
       h("p", { class: "hint", text: "Missing layout columns are always reported to the assigned employee(s) and the administrators, whatever is set here." })),
+    rem.el,
     err,
     h("div", { class: "sticky-actions" }, h("span", { class: "hint", text: id ? "Changes apply to future runs." : "" }),
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => render() }), save)));

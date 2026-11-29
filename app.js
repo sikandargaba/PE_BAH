@@ -534,14 +534,14 @@ async function editMyTask(id) {
 // ------------------------------------------------------------------ employee Run Now (own assigned tasks only)
 // bah.employee_run_now creates the run for the signed-in employee's own assignment; it executes only on that
 // employee's runner with the SAP password stored on their PC. Live SAP: explicit confirmation + all server checks.
-function runNowCell(t, ctx, openRun) {
+function runNowCell(t, ctx, openRun, extra = null) {
   const status = h("div", { class: "hint" });
   const details = h("button", { class: "secondary small", text: "Details", onclick: () => taskDetail(t) });
   const edit = h("button", { class: "secondary small", text: "Edit", onclick: () => editMyTask(t.id).catch((x) => { status.textContent = x.message; }) });
   const manual = t.status === "active" && t.execution_mode !== "scheduled_only";
   const btn = manual ? h("button", { class: "small", text: "Run Now", disabled: !!openRun, onclick: () => runNowSelf(t, ctx, btn, status) }) : null;
   if (openRun) watchRun(openRun.id, btn, status, ctx.shared);
-  return h("div", {}, h("div", { class: "actions" }, details, edit, btn), status);
+  return h("div", {}, h("div", { class: "actions" }, details, edit, btn, extra), status);
 }
 
 async function runNowSelf(t, ctx, btn, status) {
@@ -599,6 +599,7 @@ const VIEWS = {
       api(`/runners?select=name,last_seen_at,live_permitted&status=eq.active&employee_id=eq.${me.user_id}`),
       api(`/occurrences?select=id,task_id,status&employee_id=eq.${me.user_id}&status=in.(pending,claimed,waiting_retry)&order=created_at.desc`),
       myCredentialRows().catch(() => null)]);
+    const withRemarks = await remarksTasks(true);
     const runner = runners[0] || null;
     const ctx = { runner, online: !!runner && Date.now() - new Date(runner.last_seen_at).getTime() < 10 * 60000, shared: sharedRunnerInUse(creds) };
     const runnerNote = ctx.shared ? h("div", { class: "notice", text: "Your SAP reports run on the shared BAH runner with the SAP password saved under My SAP Credentials - your PC does not need to be on." })
@@ -609,7 +610,8 @@ const VIEWS = {
                   ["Schedule", (t) => schedText((t.schedules || [])[0])],
                   ["Type", (t) => targetBadge(t.execution_target)],          // Next run hidden (schedules unchanged)
                   ["Status", (t) => badge(t.status)],
-                  ["", (t) => runNowCell(t, ctx, open.find((o) => o.task_id === t.id))]],
+                  ["", (t) => runNowCell(t, ctx, open.find((o) => o.task_id === t.id),
+                                         withRemarks.has(t.id) ? remarksButton(t, () => { tab = "tasks"; render(); }) : null)]],
                  rows, "No tasks are assigned to you yet.")];
   },
   async runs() {
