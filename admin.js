@@ -157,7 +157,8 @@ function emailChips(initial, placeholder) {
            values: () => { if (input.value.trim()) add(input.value); return values.slice(); }, pendingInvalid: () => !!input.value.trim() };
 }
 
-const PLACEHOLDERS = ["{report_name}", "{period_start}", "{period_end}", "{period_month}", "{execution_date}", "{assigned_employee}", "{execution_status}"];
+const PLACEHOLDERS = ["{report_name}", "{period_start}", "{period_end}", "{period_month}", "{execution_date}", "{assigned_employee}", "{execution_status}",
+                      "{report_row_count}"];   // the report's data rows (no heading, no Total row), e.g. 33
 function placeholderBar(target) {
   return h("div", { class: "ph-bar" }, h("span", { class: "hint", text: "Insert:" }),
     PLACEHOLDERS.map((ph) => h("button", { type: "button", class: /^\{period_/.test(ph) ? "ph ph-period" : "ph", text: ph, onclick: () => {
@@ -394,7 +395,8 @@ async function editTask(id) {
       values: { report_name: reportName() || "Report", task_name: reportName() || f.name.value.trim(),
                 period_start: d(r && r[0]), period_end: d(r && r[1]),
                 execution_date: new Date(Date.now() + 5 * 3600000).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).replace(/ /g, "-"),
-                assigned_employee: firstEmp ? firstEmp.p.full_name : "Employee name", execution_status: "Succeeded", failure_reason: "-" } });
+                assigned_employee: firstEmp ? firstEmp.p.full_name : "Employee name", execution_status: "Succeeded", failure_reason: "-",
+                report_row_count: "33" } });   // preview only: the real e-mail shows the run's own row count
   } });
 
   const form = h("form", { class: "task-form", onsubmit: async (e) => {
