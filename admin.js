@@ -92,11 +92,16 @@ const reportKindTag = (t) => h("span", { class: `badge ${REPORT_KIND_LABEL[t.rep
                                          text: REPORT_KIND_LABEL[t.report_kind] || "Static report" });
 const editReport = (t) => t.report_kind === "dynamic" ? editDynamicTask(t.id)
                         : t.report_kind === "month_end_pack" ? editPackTask(t.id) : editTask(t.id);
+let showInactiveTasks = false;                       // Admin > Tasks: inactive tasks hidden unless ticked
 async function adminTasks() {
   const [allTasks, people] = await Promise.all([
     api("/tasks?select=id,name,description,execution_target,execution_mode,status,report_kind,scheduled_live_enabled,task_configs(config),schedules(frequency,run_time,weekday,month_day,last_day_of_month,anchor_date,status),assignments(id,employee_id,status)&order=name"),
     api("/profiles?select=id,full_name,email,role,status&order=full_name")]);
-  const tasks = allTasks.filter((t) => !HIDDEN_ADMIN_TASK_IDS.has(t.id));
+  // Only operational tasks by default: inactive tasks (retired, temporary, tests) are left out of the list, not deleted -
+  // their runs, reports and settings stay as they are. "Show inactive tasks" lists them (e.g. to reactivate one).
+  const listed = allTasks.filter((t) => !HIDDEN_ADMIN_TASK_IDS.has(t.id));
+  const inactive = listed.filter((t) => t.status === "inactive");
+  const tasks = showInactiveTasks ? listed : listed.filter((t) => t.status !== "inactive");
   const name = (id) => (people.find((p) => p.id === id) || {}).full_name || "?";
   const firstSchedule = (t) => Array.isArray(t.schedules) ? t.schedules[0] : t.schedules;
   const onSchedule = (t) => { const s = firstSchedule(t);
@@ -120,7 +125,11 @@ async function adminTasks() {
                      onclick: () => runNow(t) }),
        h("button", { class: "small secondary", text: "Excel only", title: "Run Now without any e-mail: the workbook is only stored under Reports",
                      disabled: t.status !== "active" || t.execution_mode === "scheduled_only", onclick: () => runNow(t, true) }))]];
-  return { actions: [h("button", { class: "primary", text: "New Static Report Task", onclick: () => editTask(null) }),
+  const showBox = chk(showInactiveTasks);
+  showBox.addEventListener("change", () => { showInactiveTasks = showBox.checked; render(); });
+  return { actions: [h("label", { class: "toggle", title: "Inactive tasks are kept with their run history but not listed by default" },
+                       showBox, ` Show inactive tasks (${inactive.length})`),
+                     h("button", { class: "primary", text: "New Static Report Task", onclick: () => editTask(null) }),
                      h("button", { class: "primary", text: "New Dynamic Report Task", onclick: () => editDynamicTask(null) })],
     content: table(cols, tasks, "No tasks yet - create the first one.") };
 }

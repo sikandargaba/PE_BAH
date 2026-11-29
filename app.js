@@ -595,7 +595,7 @@ const VIEWS = {
   async tasks() {
     const [rows, runners, open, creds] = await Promise.all([
       api("/tasks?select=id,name,description,execution_target,execution_mode,status,schedules(frequency,run_time,weekday,month_day,last_day_of_month,anchor_date,status)&order=name")
-        .then((r) => r.filter((t) => visibleTask(t.id))),
+        .then((r) => r.filter((t) => visibleTask(t.id) && t.status !== "inactive")),     // operational tasks only
       api(`/runners?select=name,last_seen_at,live_permitted&status=eq.active&employee_id=eq.${me.user_id}`),
       api(`/occurrences?select=id,task_id,status&employee_id=eq.${me.user_id}&status=in.(pending,claimed,waiting_retry)&order=created_at.desc`),
       myCredentialRows().catch(() => null)]);
