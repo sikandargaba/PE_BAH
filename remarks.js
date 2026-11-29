@@ -12,7 +12,10 @@ const karachiToday = () => new Date(Date.now() + 5 * 3600000).toISOString().slic
 let remarksTaskIds = null;                         // tasks with remarks on that the signed-in user may manage
 async function remarksTasks(refresh = false) {
   if (refresh || !remarksTaskIds) {
-    try { remarksTaskIds = new Set(await api("/rpc/remarks_tasks", { method: "POST", body: "{}" })); }
+    try {                                          // setof uuid: plain ids, or {remarks_tasks: id} rows
+      const rows = await api("/rpc/remarks_tasks", { method: "POST", body: "{}" }) || [];
+      remarksTaskIds = new Set(rows.map((x) => (x && typeof x === "object" ? Object.values(x)[0] : x)).filter(Boolean));
+    }
     catch { remarksTaskIds = new Set(); }          // hub without remarks yet: no button anywhere
   }
   return remarksTaskIds;
