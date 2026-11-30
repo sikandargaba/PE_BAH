@@ -68,7 +68,6 @@ async function upsert(table, row, onConflict) {
 // Obsolete / test tasks hidden from the Administrator > Tasks grid ONLY (by task id, never by text). The records,
 // their runs and their history are untouched and stay visible everywhere else.
 const HIDDEN_ADMIN_TASK_IDS = new Set([
-  "2fe2c744-a298-472f-9491-ed63886008ea",   // Stock Position: Pallets with their Shelf Life
   "1042a219-3447-431a-aaef-fbcedbcd76ca",   // RELAY TEST - controlled (Pallets copy)
   "1b79dd0d-abba-4d20-bc41-8d3fb79a1605",   // Stock Position Pallets (cloud live test)
   "d21f70a6-6ec3-41a4-ae8a-e3c1038e1001",   // TEST cloud runner (fixture workbook) / "End-to-end test with workbook upload..."
