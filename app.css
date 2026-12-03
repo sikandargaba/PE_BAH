@@ -298,3 +298,9 @@ details.subsection label.field { margin-bottom: var(--s3); }
 /* one-time setup link handed over by an admin (Employees / Invitations) */
 .notice.setup-link { flex-direction: column; align-items: stretch; margin-top: var(--s2); }
 .notice.setup-link input { width: 100%; }
+
+/* report summaries on the administrator dashboard (amounts right-aligned, bold Total row) */
+.sumblock + .sumblock { margin-top: var(--s5); }
+.sumblock h3 { font-size: var(--fs); font-weight: 650; margin: 0 0 var(--s2); color: var(--text); }
+.sumtable th.num, .sumtable td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sumtable tr.total td { font-weight: 650; border-top: 2px solid var(--border); }
