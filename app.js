@@ -534,14 +534,44 @@ async function editMyTask(id) {
 // ------------------------------------------------------------------ employee Run Now (own assigned tasks only)
 // bah.employee_run_now creates the run for the signed-in employee's own assignment; it executes only on that
 // employee's runner with the SAP password stored on their PC. Live SAP: explicit confirmation + all server checks.
-function runNowCell(t, ctx, openRun, extra = null) {
+function runNowCell(t, ctx, openRun, extra = null, viewOnly = false) {
   const status = h("div", { class: "hint" });
   const details = h("button", { class: "secondary small", text: "Details", onclick: () => taskDetail(t) });
-  const edit = h("button", { class: "secondary small", text: "Edit", onclick: () => editMyTask(t.id).catch((x) => { status.textContent = x.message; }) });
+  const edit = viewOnly ? null
+    : h("button", { class: "secondary small", text: "Edit", onclick: () => editMyTask(t.id).catch((x) => { status.textContent = x.message; }) });
   const manual = t.status === "active" && t.execution_mode !== "scheduled_only";
-  const btn = manual ? h("button", { class: "small", text: "Run Now", disabled: !!openRun, onclick: () => runNowSelf(t, ctx, btn, status) }) : null;
-  if (openRun) watchRun(openRun.id, btn, status, ctx.shared);
-  return h("div", {}, h("div", { class: "actions" }, details, edit, btn, extra), status);
+  // View-Only users: no Run Now (it e-mails the recipients) - Excel only with their own SAP user
+  const btn = manual && !viewOnly ? h("button", { class: "small", text: "Run Now", disabled: !!openRun, onclick: () => runNowSelf(t, ctx, btn, status) }) : null;
+  const xl = manual ? h("button", { class: "small secondary", text: "Excel only", disabled: !!openRun,
+    title: "Run with your own SAP user; no e-mail is sent - the Excel file appears under Reports",
+    onclick: () => excelOnlySelf(t, ctx, xl, status, viewOnly) }) : null;
+  if (openRun) watchRun(openRun.id, btn || xl, status, ctx.shared);
+  return h("div", {}, h("div", { class: "actions" }, details, edit, btn, xl, extra), status);
+}
+
+// Excel only (migration 4300): the task's assignee or one of its View-Only users runs the report with THEIR OWN SAP user;
+// no e-mail of any kind. A View-Only user's file is visible only to them and the administrators.
+async function excelOnlySelf(t, ctx, btn, status, viewOnly) {
+  const live = t.execution_target === "live_sap";
+  const say = (cls, text) => { status.className = cls; status.textContent = text; };
+  if (!ctx.shared) {
+    if (!ctx.runner) return say("error", "No BAH Runner is registered for you - save your SAP password under My SAP Credentials or install the BAH Runner.");
+    if (!ctx.online) return say("error", "Your BAH Runner is offline. Start it with Start BAH Runner on your PC, then try again.");
+  }
+  const who = viewOnly ? "Only you and the administrators will see the Excel file." : "The Excel file appears under your Reports.";
+  if (!confirm(`Excel only for "${t.description || t.name}".
+
+The report runs with YOUR SAP user${ctx.shared ? " on the shared BAH runner" : " on your PC"}. ` +
+               `No e-mail is sent. ${who}
+
+Start now?`)) return;
+  btn.disabled = true; say("hint", "Starting…");
+  try {
+    const rows = await api("/rpc/my_excel_only", { method: "POST", body: JSON.stringify({ p_task: t.id, p_request_key: uid(), p_confirm_live: live }) });
+    const occ = (rows || [])[0];
+    if (!occ || !occ.occurrence_id) throw new Error("the run could not be queued");
+    watchRun(occ.occurrence_id, btn, status, ctx.shared);
+  } catch (x) { say("error", `Not started: ${x.message}`); btn.disabled = false; }
 }
 
 async function runNowSelf(t, ctx, btn, status) {
@@ -597,8 +627,13 @@ const VIEWS = {
       api("/tasks?select=id,name,description,execution_target,execution_mode,status,schedules(frequency,run_time,weekday,month_day,last_day_of_month,anchor_date,status)&order=name")
         .then((r) => r.filter((t) => visibleTask(t.id) && t.status !== "inactive")),     // operational tasks only
       api(`/runners?select=name,last_seen_at,live_permitted&status=eq.active&employee_id=eq.${me.user_id}`),
-      api(`/occurrences?select=id,task_id,status&employee_id=eq.${me.user_id}&status=in.(pending,claimed,waiting_retry)&order=created_at.desc`),
+      api(`/occurrences?select=id,task_id,status&or=(employee_id.eq.${me.user_id},executor_id.eq.${me.user_id})&status=in.(pending,claimed,waiting_retry)&order=created_at.desc`),
       myCredentialRows().catch(() => null)]);
+    const assignedIds = new Set(await api(`/assignments?select=task_id&status=eq.active&employee_id=eq.${me.user_id}`)
+      .then((r) => r.map((x) => x.task_id)).catch(() => []));
+    const viewOnly = new Set(await api(`/task_viewers?select=task_id&status=eq.active&employee_id=eq.${me.user_id}`)
+      .then((r) => r.map((x) => x.task_id)).catch(() => []));
+    const isViewOnly = (t) => viewOnly.has(t.id) && !assignedIds.has(t.id);
     const withRemarks = await remarksTasks(true);
     const runner = runners[0] || null;
     const ctx = { runner, online: !!runner && Date.now() - new Date(runner.last_seen_at).getTime() < 10 * 60000, shared: sharedRunnerInUse(creds) };
@@ -609,9 +644,10 @@ const VIEWS = {
     return [runnerNote, ...table([["Report", (t) => h("div", {}, h("strong", { text: t.description || t.name }), t.description && t.description !== t.name ? h("div", { class: "muted", text: `Task: ${t.name}` }) : null)],
                   ["Schedule", (t) => schedText((t.schedules || [])[0])],
                   ["Type", (t) => targetBadge(t.execution_target)],          // Next run hidden (schedules unchanged)
-                  ["Status", (t) => badge(t.status)],
+                  ["Status", (t) => isViewOnly(t) ? h("div", {}, badge(t.status), " ", h("span", { class: "badge info", text: "View only" })) : badge(t.status)],
                   ["", (t) => runNowCell(t, ctx, open.find((o) => o.task_id === t.id),
-                                         withRemarks.has(t.id) ? remarksButton(t, () => { tab = "tasks"; render(); }) : null)]],
+                                         withRemarks.has(t.id) && !isViewOnly(t) ? remarksButton(t, () => { tab = "tasks"; render(); }) : null,
+                                         isViewOnly(t))]],
                  rows, "No tasks are assigned to you yet.")];
   },
   async runs() {

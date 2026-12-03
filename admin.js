@@ -94,7 +94,7 @@ const editReport = (t) => t.report_kind === "dynamic" ? editDynamicTask(t.id)
 let showInactiveTasks = false;                       // Admin > Tasks: inactive tasks hidden unless ticked
 async function adminTasks() {
   const [allTasks, people] = await Promise.all([
-    api("/tasks?select=id,name,description,execution_target,execution_mode,status,report_kind,scheduled_live_enabled,task_configs(config),schedules(frequency,run_time,weekday,month_day,last_day_of_month,anchor_date,status),assignments(id,employee_id,status)&order=name"),
+    api("/tasks?select=id,name,description,execution_target,execution_mode,status,report_kind,scheduled_live_enabled,task_configs(config),schedules(frequency,run_time,weekday,month_day,last_day_of_month,anchor_date,status),assignments(id,employee_id,status),task_viewers(employee_id,status)&order=name"),
     api("/profiles?select=id,full_name,email,role,status&order=full_name")]);
   // Only operational tasks by default: inactive tasks (retired, temporary, tests) are left out of the list, not deleted -
   // their runs, reports and settings stay as they are. "Show inactive tasks" lists them (e.g. to reactivate one).
@@ -115,7 +115,9 @@ async function adminTasks() {
     ["Report type", reportKindTag], ["SAP report(s)", sapText],
     ["Schedule", schedShort], ["On schedule", onSchedule],                // Next run hidden (schedules unchanged)
     ["Type", (t) => targetBadge(t.execution_target)],
-    ["Assignments", (t) => (t.assignments || []).filter((a) => a.status === "active").map((a) => name(a.employee_id)).join(", ") || "—"],
+    ["Assignments", (t) => { const v = (t.task_viewers || []).filter((x) => x.status === "active");
+       return h("div", {}, (t.assignments || []).filter((a) => a.status === "active").map((a) => name(a.employee_id)).join(", ") || "—",
+         v.length ? h("div", { class: "muted", title: v.map((x) => name(x.employee_id)).join(", "), text: `${v.length} view-only` }) : null); }],
     ["", (t) => h("div", { class: "actions" },
        h("button", { class: "small", text: "Edit", onclick: () => editReport(t) }),
        t.report_kind === "dynamic" && t.status === "active" && ((((t.task_configs || {}).config || {}).remarks || {}).enabled === true)
@@ -131,6 +133,39 @@ async function adminTasks() {
                      h("button", { class: "primary", text: "New Static Report Task", onclick: () => editTask(null) }),
                      h("button", { class: "primary", text: "New Dynamic Report Task", onclick: () => editDynamicTask(null) })],
     content: table(cols, tasks, "No tasks yet - create the first one.") };
+}
+
+// View-Only users of a task (migration 4300): they see the task and run Excel only with their OWN SAP user; the file is
+// visible only to them and administrators. No e-mail, no schedule, no Run Now, no task settings - they are not
+// assignments. Unticking one deactivates the row (history kept). Not loaded -> saving leaves the viewers unchanged.
+function viewersSection(taskId) {
+  let rows = null;
+  const count = h("span", { class: "badge info" });
+  const sync = () => { count.textContent = `${(rows || []).filter((x) => x.box.checked).length} view-only`; };
+  const picker = employeePicker({
+    load: async () => {
+      const [people, current] = await Promise.all([
+        api("/profiles?select=id,full_name,email,role,status&order=full_name"),
+        taskId ? api(`/task_viewers?select=id,employee_id,status&task_id=eq.${taskId}`) : Promise.resolve([])]);
+      return people.filter((p) => p.status === "active").map((p) => { const v = current.find((x) => x.employee_id === p.id);
+        return { p, v, box: { checked: !!(v && v.status === "active") } }; });
+    },
+    onLoaded: (entries) => { rows = entries; sync(); }, onChange: sync });
+  const el = h("section", { class: "card form-card" },
+    h("div", { class: "card-head" }, h("h2", { text: "View-only users (optional)" }), count), picker.el,
+    h("p", { class: "hint", text: "They see this task and can run Excel only with their OWN SAP user; that Excel file is visible only to " +
+      "them and administrators. They get no e-mail and cannot change the schedule, assignees, recipients or settings. " +
+      "Each needs an SAP user ID and a saved SAP password (My SAP Credentials)." }));
+  sync();
+  return { el, start: () => picker.start(),
+    async save(tid) {
+      if (!rows) return;
+      for (const { p, v, box } of rows) {
+        if (box.checked && !v) await api("/task_viewers", { method: "POST", body: JSON.stringify({ task_id: tid, employee_id: p.id, created_by: me.user_id }) });
+        else if (v && box.checked !== (v.status === "active"))
+          await api(`/task_viewers?id=eq.${v.id}`, { method: "PATCH", body: JSON.stringify({ status: box.checked ? "active" : "inactive" }) });
+      }
+    } };
 }
 
 // ------------------------------------------------------------------ task create / edit (card layout)
@@ -382,6 +417,7 @@ async function editTask(id) {
     onChange: syncCount,
   });
   syncCount();
+  const viewers = viewersSection(id);
 
   // ---- e-mail on/off makes the dependent sections visibly inactive
   const emailBody = h("div", { class: "section-body" });
@@ -447,6 +483,7 @@ async function editTask(id) {
         else if (a && box.checked !== (a.status === "active"))
           await api(`/assignments?id=eq.${a.id}`, { method: "PATCH", body: JSON.stringify({ status: box.checked ? "active" : "inactive" }) });
       }
+      await viewers.save(tid);
       tab = "admin_tasks"; render();
     } catch (x) { err.textContent = x.message; } finally { save.disabled = false; }
   } },
@@ -463,6 +500,7 @@ async function editTask(id) {
       h("div", { class: "grid-3" }, field("Frequency", f.freq), sTime, sWeek, sAnchor, sMday, sLast), schedHint),
     h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "3. Assigned employees" }), countBadge),
       picker.el),
+    viewers.el,
     h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "4. E-mail configuration" }),
         h("label", { class: "toggle" }, f.eon, " Send report e-mail")),
       emailBody),
@@ -496,6 +534,7 @@ async function editTask(id) {
   mainArea().replaceChildren(form);
   save.disabled = true;                            // until the employee list has loaded (re-enabled by onLoaded, success or failure)
   picker.start();
+  viewers.start();
 }
 
 // Template identity = its Description (falls back to the stored name for older templates).

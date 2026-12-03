@@ -594,6 +594,7 @@ async function editDynamicTask(id) {
     load: async () => (await api("/profiles?select=id,full_name,email,role,status&order=full_name")).filter((p) => p.status === "active")
       .map((p) => { const a = asg.find((x) => x.employee_id === p.id); return { p, a, box: { checked: !!(a && a.status === "active") } }; }),
     onLoaded: (entries) => { assignBoxes = entries; save.disabled = false; }, onChange: () => {} });
+  const viewers = viewersSection(id);
 
   const err = h("div", { class: "err" });
   const form = h("form", { class: "task-form", onsubmit: async (e) => {
@@ -631,6 +632,7 @@ async function editDynamicTask(id) {
         else if (a && box.checked !== (a.status === "active"))
           await api(`/assignments?id=eq.${a.id}`, { method: "PATCH", body: JSON.stringify({ status: box.checked ? "active" : "inactive" }) });
       }
+      await viewers.save(tid);
       tab = "admin_tasks"; render();
     } catch (x) { err.textContent = x.message; } finally { save.disabled = false; }
   } },
@@ -644,6 +646,7 @@ async function editDynamicTask(id) {
       h("p", { class: "hint", text: "Runs on the shared BAH runner. Scheduled runs start only after an administrator opts this task in under Settings > Scheduled reports; until then only Run Now works." })),
     h("section", { class: "card form-card" }, h("h2", { text: "3. Assigned employees" }), picker.el,
       h("p", { class: "hint", text: "SAP is accessed with the run owner's own saved SAP password; each source report uses the same SAP user." })),
+    viewers.el,
     h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "4. E-mail" }), h("label", { class: "toggle" }, f.eon, " Send report e-mail")),
       h("div", { class: "grid-1" }, field("To", rTo.el), field("CC", rCc.el), h("p", { class: "hint", text: BCC_NOTE })),
       h("div", { class: "grid-2" }, field("Delivery format", f.efmt), h("div", {})), field("Subject", f.esub),
@@ -657,6 +660,7 @@ async function editDynamicTask(id) {
   mainArea().replaceChildren(form);
   save.disabled = true;
   picker.start();
+  viewers.start();
 }
 
 // ------------------------------------------------------------------ Monthly Reporting Workings (month-end packs)
@@ -764,6 +768,7 @@ async function editPackTask(id) {
     load: async () => (await api("/profiles?select=id,full_name,email,role,status&order=full_name")).filter((p) => p.status === "active")
       .map((p) => { const a = asg.find((x) => x.employee_id === p.id); return { p, a, box: { checked: !!(a && a.status === "active") } }; }),
     onLoaded: (entries) => { assignBoxes = entries; save.disabled = false; }, onChange: () => {} });
+  const viewers = viewersSection(id);
 
   const build = () => {
     const used = new Set();
@@ -817,6 +822,7 @@ async function editPackTask(id) {
         else if (a && b.checked !== (a.status === "active"))
           await api(`/assignments?id=eq.${a.id}`, { method: "PATCH", body: JSON.stringify({ status: b.checked ? "active" : "inactive" }) });
       }
+      await viewers.save(tid);
       tab = "admin_month_end"; render();
     } catch (x) { err.textContent = /duplicate|unique/i.test(x.message) ? "Another task already uses this name." : x.message; }
     finally { save.disabled = false; }
@@ -835,6 +841,7 @@ async function editPackTask(id) {
       h("p", { class: "hint", text: "Runs on the shared BAH runner (1.2.0 or newer). Scheduled runs start only after an administrator opts this task in under Settings > Scheduled reports." })),
     h("section", { class: "card form-card" }, h("h2", { text: "4. Assigned employees" }), picker.el,
       h("p", { class: "hint", text: "SAP is accessed with the run owner's own saved SAP password; the e-mail is sent as that employee's address." })),
+    viewers.el,
     h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "5. E-mail" }), h("label", { class: "toggle" }, f.eon, " Send report e-mail")),
       h("div", { class: "grid-1" }, field("To", rTo.el), field("CC", rCc.el), h("p", { class: "hint", text: BCC_NOTE })), field("Subject", f.esub),
       h("label", { class: "field" }, "Body", placeholderBar(f.ebody), f.ebody),
@@ -846,6 +853,7 @@ async function editPackTask(id) {
   mainArea().replaceChildren(form);
   save.disabled = true;
   picker.start();
+  viewers.start();
 }
 
 // ------------------------------------------------------------------ Runner Management (admin only)
