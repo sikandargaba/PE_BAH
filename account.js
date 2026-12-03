@@ -171,14 +171,14 @@ async function profilePage() {
   const [prof, reg, creds] = await Promise.all([
     api(`/profiles?select=full_name,email,role,status&id=eq.${me.user_id}`).then((r) => r[0] || {}),
     optionalRpc("my_registration_status", {}, null), myCredentialRows().catch(() => null)]);
-  const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
-  const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
+  const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "8", required: true });
+  const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "8", required: true });
   const err = h("div", { class: "error" });
   const btn = h("button", { class: "primary", text: "Change BAH password" });
   const pwForm = h("form", { class: "own", onsubmit: async (e) => {
     e.preventDefault(); err.className = "error"; err.textContent = "";
     const bad = p1.value !== p2.value ? "Passwords differ."
-      : p1.value.length < 12 || !/[A-Za-z]/.test(p1.value) || !/[0-9]/.test(p1.value) ? "At least 12 characters with letters and digits." : "";
+      : p1.value.length < 8 || !/[A-Za-z]/.test(p1.value) || !/[0-9]/.test(p1.value) ? "At least 8 characters with letters and digits." : "";
     if (bad) { err.textContent = bad; return; }
     btn.disabled = true;
     try {
@@ -188,7 +188,7 @@ async function profilePage() {
       err.className = "hint ok-text"; err.textContent = "BAH password changed.";
     } catch (x) { err.textContent = x.message; }
     finally { p1.value = p2.value = ""; btn.disabled = false; }
-  } }, h("label", { class: "field" }, "New BAH password (min. 12, letters and digits)", p1),
+  } }, h("label", { class: "field" }, "New BAH password (min. 8, letters and digits)", p1),
      h("label", { class: "field" }, "Repeat", p2), btn, err,
      h("p", { class: "hint", text: "This is your BAH portal password, not your SAP password. SAP passwords are managed under My SAP Credentials." }));
   return [

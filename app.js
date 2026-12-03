@@ -145,14 +145,14 @@ async function saveMySapUserId(accessToken, value) {
 const SAP_ID_HINT = "Your SAP login ID (not the password). It appears under My SAP Credentials, where you save the SAP password later.";
 
 function renderSetPassword(accessToken) {
-  const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
-  const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
+  const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "8", required: true });
+  const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "8", required: true });
   const sap = sapIdInput();
   const err = h("div", { class: "error" });
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = "";
     if (p1.value !== p2.value) { err.textContent = "Passwords differ."; return; }
-    if (p1.value.length < 12 || !/[A-Za-z]/.test(p1.value) || !/[0-9]/.test(p1.value)) { err.textContent = "At least 12 characters with letters and digits."; return; }
+    if (p1.value.length < 8 || !/[A-Za-z]/.test(p1.value) || !/[0-9]/.test(p1.value)) { err.textContent = "At least 8 characters with letters and digits."; return; }
     if (!SAP_ID_RULE.test(sap.value.trim())) { err.textContent = "Enter your SAP User ID (letters, digits and . _ @ - only)."; return; }
     try { await saveMySapUserId(accessToken, sap.value.trim()); }
     catch (x) { err.textContent = `SAP User ID not saved: ${x.message}`; return; }
@@ -162,7 +162,7 @@ function renderSetPassword(accessToken) {
     if (!r.ok) { err.textContent = "The link has expired or the password was refused. Ask the administrator for a new link."; return; }
     await fetch(`${AUTH}/logout`, { method: "POST", headers: { apikey: KEY, authorization: `Bearer ${accessToken}` } }).catch(() => {});
     renderLogin("Password set. Sign in with your official e-mail and the new password.");
-  } }, h("label", { class: "field" }, "New password (min. 12, letters and digits)", p1),
+  } }, h("label", { class: "field" }, "New password (min. 8, letters and digits)", p1),
      h("label", { class: "field" }, "Repeat", p2),
      h("label", { class: "field" }, "SAP User ID", sap, h("span", { class: "hint", text: SAP_ID_HINT })),
      h("button", { class: "primary", text: "Save password" }), err);
@@ -173,20 +173,20 @@ function renderSetPassword(accessToken) {
 // page spends nothing - link previews and scanners only load this static page. The one-time token is sent to
 // Supabase Auth (POST /verify, token_hash) only when the employee saves a new password. It lives only in this
 // closure: removed from the address bar at once, never stored, logged or sent anywhere else.
-const PW_RULE = (p) => p.length >= 12 && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
+const PW_RULE = (p) => p.length >= 8 && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
 function renderSafeSetup(tokenHash, opts = {}) {
   const reset = opts.reset === true;               // "Forgot password?" link: new password only, no SAP User ID
   let pending = tokenHash;                           // spent (cleared) on the first verification attempt
   let accessToken = null;                            // short-lived session from the verification, memory only
-  const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
-  const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
+  const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "8", required: true });
+  const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "8", required: true });
   const sap = reset ? null : sapIdInput();
   const err = h("div", { class: "error" });
   const btn = h("button", { class: "primary", text: reset ? "Save new password" : "Save password" });
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = "";
     if (p1.value !== p2.value) { err.textContent = "Passwords differ."; return; }
-    if (!PW_RULE(p1.value)) { err.textContent = "At least 12 characters with letters and digits."; return; }
+    if (!PW_RULE(p1.value)) { err.textContent = "At least 8 characters with letters and digits."; return; }
     if (sap && !SAP_ID_RULE.test(sap.value.trim())) { err.textContent = "Enter your SAP User ID (letters, digits and . _ @ - only)."; return; }
     btn.disabled = true;
     try {
@@ -222,7 +222,7 @@ function renderSafeSetup(tokenHash, opts = {}) {
   } }, h("p", { class: "hint", text: reset
           ? "Choose a new BAH password. The link works once: it is used when you press Save new password. Your SAP credentials are not changed."
           : "Choose your BAH password. The link works once: it is used when you press Save password." }),
-     h("label", { class: "field" }, "New password (min. 12, letters and digits)", p1),
+     h("label", { class: "field" }, "New password (min. 8, letters and digits)", p1),
      h("label", { class: "field" }, "Confirm new password", p2),
      sap ? h("label", { class: "field" }, "SAP User ID", sap, h("span", { class: "hint", text: SAP_ID_HINT })) : null, btn, err);
   authPanel(reset ? "Reset your BAH password" : "Set your BAH password", form);
