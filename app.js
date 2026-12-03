@@ -92,8 +92,39 @@ function renderLogin(message) {
     catch (x) { err.textContent = x.message.includes("not active") ? x.message : "E-mail or password incorrect, or account not active."; }
     finally { btn.disabled = false; }
   } }, h("label", { class: "field" }, "E-mail", email), h("label", { class: "field" }, "Password", pw),
-     btn, err, h("p", { class: "hint", text: "Forgot your password? Ask the BAH administrator for a new one-time link." }));
+     btn, err, h("p", { class: "hint" }, h("button", { type: "button", class: "link", text: "Forgot your password?",
+       onclick: () => renderForgotPassword(email.value.trim()) })));
   authPanel("Sign in", form); email.focus();
+}
+
+// "Forgot password?" (migration 4500): the registered e-mail address -> Edge Function password-reset-request. The answer is
+// ALWAYS the same (no hint whether the address has a BAH account); the e-mail carries a single-use, time-limited link to
+// the reset page (#bah_reset=...). Rate limits and the audit trail are kept by the database.
+function renderForgotPassword(prefill = "") {
+  const email = h("input", { type: "email", autocomplete: "username", required: true, value: prefill, maxlength: "254" });
+  const msg = h("div", { class: "hint" });
+  const btn = h("button", { class: "primary", text: "Send reset link" });
+  const form = h("form", { onsubmit: async (e) => {
+    e.preventDefault(); msg.className = "hint"; msg.textContent = "";
+    const v = email.value.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { msg.className = "error"; msg.textContent = "Enter your registered e-mail address."; return; }
+    btn.disabled = true;
+    let text = "If this e-mail address belongs to an active BAH account, a password reset link is on its way. It works once and expires within 24 hours.";
+    try {
+      const r = await fetch(`${FN}/password-reset-request`, { method: "POST", headers: { apikey: KEY, "content-type": "application/json" },
+                                                              body: JSON.stringify({ email: v }) });
+      const j = await r.json().catch(() => ({}));
+      if (j && typeof j.message === "string") text = j.message;
+    } catch {
+      btn.disabled = false; msg.className = "error"; msg.textContent = "BAH could not be reached. Check the connection and try again."; return;
+    }
+    msg.className = "notice"; msg.textContent = text;
+    setTimeout(() => { btn.disabled = false; }, 60000);          // one request per minute from this page
+  } },
+    h("p", { class: "hint", text: "Enter the e-mail address you sign in with. You will receive a link to choose a new BAH password. Your SAP credentials saved in BAH are not changed." }),
+    h("label", { class: "field" }, "E-mail", email), btn, msg,
+    h("p", { class: "hint" }, h("button", { type: "button", class: "link", text: "Back to sign in", onclick: () => renderLogin() })));
+  authPanel("Forgot your password?", form); email.focus();
 }
 
 // SAP User ID on the setup page (migration 4400): mandatory, saved for the employee's own account with the session of
@@ -143,19 +174,20 @@ function renderSetPassword(accessToken) {
 // Supabase Auth (POST /verify, token_hash) only when the employee saves a new password. It lives only in this
 // closure: removed from the address bar at once, never stored, logged or sent anywhere else.
 const PW_RULE = (p) => p.length >= 12 && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
-function renderSafeSetup(tokenHash) {
+function renderSafeSetup(tokenHash, opts = {}) {
+  const reset = opts.reset === true;               // "Forgot password?" link: new password only, no SAP User ID
   let pending = tokenHash;                           // spent (cleared) on the first verification attempt
   let accessToken = null;                            // short-lived session from the verification, memory only
   const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
   const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
-  const sap = sapIdInput();
+  const sap = reset ? null : sapIdInput();
   const err = h("div", { class: "error" });
-  const btn = h("button", { class: "primary", text: "Save password" });
+  const btn = h("button", { class: "primary", text: reset ? "Save new password" : "Save password" });
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = "";
     if (p1.value !== p2.value) { err.textContent = "Passwords differ."; return; }
     if (!PW_RULE(p1.value)) { err.textContent = "At least 12 characters with letters and digits."; return; }
-    if (!SAP_ID_RULE.test(sap.value.trim())) { err.textContent = "Enter your SAP User ID (letters, digits and . _ @ - only)."; return; }
+    if (sap && !SAP_ID_RULE.test(sap.value.trim())) { err.textContent = "Enter your SAP User ID (letters, digits and . _ @ - only)."; return; }
     btn.disabled = true;
     try {
       if (!accessToken) {
@@ -167,7 +199,7 @@ function renderSafeSetup(tokenHash) {
         if (!v.ok || !j.access_token) throw Object.assign(new Error(), { final: true });
         accessToken = j.access_token;
       }
-      await saveMySapUserId(accessToken, sap.value.trim());   // before the password: a refused ID can be corrected here
+      if (sap) await saveMySapUserId(accessToken, sap.value.trim());   // before the password: a refused ID can be corrected here
       const r = await fetch(`${AUTH}/user`, { method: "PUT", headers: { apikey: KEY, authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
                                              body: JSON.stringify({ password: p1.value }) });
       if (!r.ok) {                                   // e.g. password refused by the server policy: retry, link already used
@@ -178,18 +210,22 @@ function renderSafeSetup(tokenHash) {
       p1.value = p2.value = "";
       await fetch(`${AUTH}/logout`, { method: "POST", headers: { apikey: KEY, authorization: `Bearer ${accessToken}` } }).catch(() => {});
       accessToken = null;
-      renderLogin("Password set. Sign in with your official e-mail and the new password.");
+      renderLogin(reset ? "Password changed. Sign in with your new password (your SAP credentials are unchanged)."
+                         : "Password set. Sign in with your official e-mail and the new password.");
     } catch (x) {
       if (x && x.sap) { err.textContent = `SAP User ID not saved: ${x.message}. Correct it and press Save password again.`; return; }
       p1.value = p2.value = "";
-      if (x && x.final) { renderLogin("This setup link is invalid, has expired or was already used. Ask the BAH administrator for a new one."); return; }
+      if (x && x.final) { renderLogin(reset ? "This reset link is invalid, has expired or was already used. Use Forgot your password? again."
+                                            : "This setup link is invalid, has expired or was already used. Ask the BAH administrator for a new one."); return; }
       err.textContent = "Could not reach BAH. Check the connection and press Save password again.";
     } finally { btn.disabled = false; }
-  } }, h("p", { class: "hint", text: "Choose your BAH password. The link works once: it is used when you press Save password." }),
+  } }, h("p", { class: "hint", text: reset
+          ? "Choose a new BAH password. The link works once: it is used when you press Save new password. Your SAP credentials are not changed."
+          : "Choose your BAH password. The link works once: it is used when you press Save password." }),
      h("label", { class: "field" }, "New password (min. 12, letters and digits)", p1),
-     h("label", { class: "field" }, "Repeat", p2),
-     h("label", { class: "field" }, "SAP User ID", sap, h("span", { class: "hint", text: SAP_ID_HINT })), btn, err);
-  authPanel("Set your BAH password", form);
+     h("label", { class: "field" }, "Confirm new password", p2),
+     sap ? h("label", { class: "field" }, "SAP User ID", sap, h("span", { class: "hint", text: SAP_ID_HINT })) : null, btn, err);
+  authPanel(reset ? "Reset your BAH password" : "Set your BAH password", form);
 }
 
 async function start() {
@@ -702,7 +738,7 @@ const VIEWS = {
   async notifications() {
     const rows = await api("/notifications?select=kind,status,created_at,sent_at,delivery_status,error_class,tasks(name,description)&order=created_at.desc&limit=100");
     return table([["Task", (n) => n.kind === "test" ? "—" : repName(n.tasks)],
-                  ["Type", (n) => n.kind === "success" ? "Report e-mail" : n.kind === "test" ? "Test e-mail" : "Failure notice"],
+                  ["Type", (n) => n.kind === "success" ? "Report e-mail" : n.kind === "test" ? "Test e-mail" : n.kind === "password_reset" ? "Password reset" : "Failure notice"],
                   ["Queued", (n) => fmt(n.created_at)],
                   ["E-mail", (n) => h("div", {}, badge(n.status === "sent" ? "accepted by mail server" : n.status),
                                       n.error_class ? h("div", { class: "muted", text: n.error_class }) : null)],
@@ -792,6 +828,13 @@ async function download(id, btn) {
     return;
   }
   const frag = new URLSearchParams(location.hash.slice(1));
+  const resetToken = frag.get("bah_reset");          // "Forgot password?" e-mail link (migration 4500)
+  if (resetToken !== null) {
+    history.replaceState(null, "", location.pathname);   // remove the one-time token from the address bar and history
+    if (/^[A-Za-z0-9_-]{20,200}$/.test(resetToken)) renderSafeSetup(resetToken, { reset: true });
+    else renderLogin("This reset link is incomplete. Copy the whole link from the e-mail, or use Forgot your password? again.");
+    return;
+  }
   const setupToken = frag.get("bah_setup");
   if (setupToken !== null) {
     history.replaceState(null, "", location.pathname);   // remove the one-time token from the address bar and history
