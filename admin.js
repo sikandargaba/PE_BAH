@@ -38,6 +38,35 @@ function summaryTable(s) {
                                           ...r.values.map((v, j) => h("td", { class: "num", text: num(s.measures[j], v) })))),
       h("tr", { class: "total" }, h("td", { text: "Total" }), ...s.total.map((v, j) => h("td", { class: "num", text: num(s.measures[j], v) }))))));
 }
+// A combined section (migration 4800): one row per stage (never added together) and an ageing table per stage.
+// Layout is provisional (owner: visual design later); the numbers and checks are final.
+function sectionCard(sec) {
+  const val = (v) => v === null || v === undefined ? "—" : pkr(v);
+  const stages = sec.stages || [];
+  const srcText = (st) => st.source ? `${fmt(st.source.generated_at)} · ${SRC_TYPE[st.source.run_type] || st.source.run_type}` : "—";
+  const stageTable = h("div", { class: "tablewrap" }, h("table", { class: "sumtable" },
+    h("thead", {}, h("tr", {}, h("th", { text: "Stage" }), h("th", { class: "num", text: "Number of Shipments" }),
+      h("th", { class: "num", text: "Shipment Value" }), h("th", { text: "Report lines" }), h("th", { text: "Source (latest successful Excel)" }))),
+    h("tbody", {}, ...stages.map((st) => h("tr", {}, h("td", { text: st.label }),
+      h("td", { class: "num", text: st.error ? "—" : String(st.shipments) }),
+      h("td", { class: "num", text: st.error ? "—" : st.value === null ? "not in report" : val(st.value) }),
+      h("td", { text: st.error ? "—" : String(st.lines) }), h("td", { text: srcText(st) }))))));
+  const ageing = stages.filter((st) => !st.error).map((st) => h("div", { class: "sumblock" }, h("h3", { text: `Ageing - ${st.label}` }),
+    h("div", { class: "tablewrap" }, h("table", { class: "sumtable" },
+      h("thead", {}, h("tr", {}, h("th", { text: "Ageing (days)" }), h("th", { class: "num", text: "Shipments" }),
+        st.value !== null ? h("th", { class: "num", text: st.value_label || "Shipment Value" }) : null)),
+      h("tbody", {}, ...st.ageing.map((a) => h("tr", {}, h("td", { text: a.bucket }), h("td", { class: "num", text: String(a.shipments) }),
+          st.value !== null ? h("td", { class: "num", text: val(a.value) }) : null)),
+        h("tr", { class: "total" }, h("td", { text: "Total" }), h("td", { class: "num", text: String(st.shipments) }),
+          st.value !== null ? h("td", { class: "num", text: val(st.value) }) : null)))),
+    ...(st.checks || []).filter((c) => !c.ok).map((c) => h("div", { class: "notice", text: `Check failed: ${c.detail}` }))));
+  return h("div", { class: "card" }, h("h2", { text: sec.title }),
+    sec.error ? h("div", { class: "notice", text: `Not available: ${sec.error}` }) : null,
+    h("p", { class: "hint", text: sec.note || "" }),
+    h("div", { class: "sumblock" }, h("h3", { text: "Stage-wise summary" }), stageTable),
+    ...stages.filter((st) => st.error).map((st) => h("div", { class: "notice", text: `${st.label}: ${st.error}` })),
+    ...ageing);
+}
 function reportSummaries() {
   const box = h("div", {}, h("div", { class: "card" }, h("h2", { text: "Report summaries" }), h("p", { class: "hint", text: "Loading the latest Excel files…" })));
   (async () => {
@@ -47,7 +76,7 @@ function reportSummaries() {
       if (r.status === 404) { box.replaceChildren(); return; }             // before the function is deployed
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error("The report summaries are not available.");
-      box.replaceChildren(...(j.reports || []).map((rep) => {
+      box.replaceChildren(...(j.sections || []).map(sectionCard), ...(j.reports || []).map((rep) => {
         const s = rep.source;
         const src = s ? `Source: latest successful Excel - ${fmt(s.generated_at)}, ${SRC_TYPE[s.run_type] || s.run_type}` +
                         ` by ${s.executed_by || "?"}${s.sap_user ? ` (SAP ${s.sap_user})` : ""} · ${s.row_count} rows` : "";
@@ -64,29 +93,13 @@ function reportSummaries() {
 
 // ------------------------------------------------------------------ dashboard (same KPI layout as the local BAH)
 async function adminDashboard() {
+  // 04-Dec-2026: the KPI card groups (People & runners, Tasks, Runs - last 7 days, Cloud e-mail - last 7 days) are no
+  // longer shown here; the report summaries and the recent execution history stay.
   const since = new Date(Date.now() - 7 * 86400000).toISOString();
-  const [people, tasks, runners, occ, mails] = await Promise.all([
-    api("/profiles?select=status"), api("/tasks?select=id,status,execution_target").then((r) => r.filter((t) => visibleTask(t.id))),
-    api("/runners?select=status,last_seen_at"),
-    api(`/occurrences?select=task_id,status,kind,due_at,tasks(name,description),executions(status,finished_at,row_count)&due_at=gte.${since}&order=due_at.desc&limit=200`)
-      .then((r) => r.filter((o) => visibleTask(o.task_id))),
-    api(`/notifications?select=status,created_at&created_at=gte.${since}`)]);
-  const n = (rows, f) => rows.filter(f).length;
-  const kpi = (label, value, cls = "") => h("div", { class: `kpi ${cls}` }, h("div", { class: "label", text: label }), h("div", { class: "value", text: String(value) }));
-  const group = (title, ...kpis) => h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "kpis" }, ...kpis));
-  const online = runners.filter((r) => r.status === "active" && r.last_seen_at && Date.now() - new Date(r.last_seen_at).getTime() < 10 * 60000);
+  const occ = await api(`/occurrences?select=task_id,status,kind,due_at,tasks(name,description),executions(status,finished_at,row_count)&due_at=gte.${since}&order=due_at.desc&limit=200`)
+    .then((r) => r.filter((o) => visibleTask(o.task_id)));
   return [
     reportSummaries(),
-    h("div", { class: "grid2" },
-      group("People & runners", kpi("Employees", people.length), kpi("Active employees", n(people, (p) => p.status === "active"), "ok"),
-        kpi("Runners online", online.length, online.length ? "ok" : "warn")),
-      group("Tasks", kpi("Total tasks", tasks.length), kpi("Active", n(tasks, (t) => t.status === "active"), "ok"),
-        kpi("Inactive", n(tasks, (t) => t.status === "inactive")), kpi("Live SAP", n(tasks, (t) => t.execution_target === "live_sap" && t.status === "active"), "bad"))),
-    h("div", { class: "grid2" },
-      group("Runs - last 7 days", kpi("Success", n(occ, (o) => o.status === "succeeded"), "ok"), kpi("Failed", n(occ, (o) => o.status === "failed"), "bad"),
-        kpi("Running", n(occ, (o) => o.status === "claimed")), kpi("Queued", n(occ, (o) => ["pending", "waiting_retry"].includes(o.status)), "warn")),
-      group("Cloud e-mail - last 7 days", kpi("Sent", n(mails, (m) => m.status === "sent"), "ok"), kpi("Queued", n(mails, (m) => ["queued", "sending"].includes(m.status)), "warn"),
-        kpi("Failed", n(mails, (m) => m.status === "failed"), "bad"))),
     h("div", { class: "card" }, h("h2", { text: "Recent execution history" }),
       ...table([["Task", (o) => repName(o.tasks)], ["Type", (o) => o.kind === "relay" ? "local BAH run" : o.kind],
                 ["Due", (o) => fmt(o.due_at)], ["Status", (o) => badge(o.status)],
