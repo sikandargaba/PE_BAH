@@ -178,7 +178,7 @@ async function profilePage() {
   const pwForm = h("form", { class: "own", onsubmit: async (e) => {
     e.preventDefault(); err.className = "error"; err.textContent = "";
     const bad = p1.value !== p2.value ? "Passwords differ."
-      : p1.value.length < 8 || !/[A-Za-z]/.test(p1.value) || !/[0-9]/.test(p1.value) ? "At least 8 characters with letters and digits." : "";
+      : !PW_RULE(p1.value) ? PW_ERROR : "";                   // the same rule as Supabase Auth (app.js)
     if (bad) { err.textContent = bad; return; }
     btn.disabled = true;
     try {
@@ -188,7 +188,7 @@ async function profilePage() {
       err.className = "hint ok-text"; err.textContent = "BAH password changed.";
     } catch (x) { err.textContent = x.message; }
     finally { p1.value = p2.value = ""; btn.disabled = false; }
-  } }, h("label", { class: "field" }, "New BAH password (min. 8, letters and digits)", p1),
+  } }, h("label", { class: "field" }, "New BAH password (min. 8, with upper- and lower-case letters, a digit and a symbol)", p1),
      h("label", { class: "field" }, "Repeat", p2), btn, err,
      h("p", { class: "hint", text: "This is your BAH portal password, not your SAP password. SAP passwords are managed under My SAP Credentials." }));
   return [
