@@ -168,6 +168,29 @@ function viewersSection(taskId) {
     } };
 }
 
+// "Assign to Dashboard" (migration 4600): Yes = the report takes part in the automatic dashboard refresh (Settings >
+// Dashboard refresh) and the dashboard uses its latest successful Excel file. Stored apart from the task
+// (bah.dashboard_tasks, via bah.admin_set_task_dashboard): schedule, assignees, recipients and e-mail are untouched.
+// Not loaded (e.g. before the migration) -> saving leaves it unchanged.
+function dashboardSection(taskId) {
+  const s = sel("no", [["no", "No"], ["yes", "Yes"]]);
+  let loaded = null;
+  s.disabled = true;
+  (taskId ? api(`/dashboard_tasks?select=enabled&task_id=eq.${taskId}`) : Promise.resolve([]))
+    .then((r) => { loaded = !!(r[0] && r[0].enabled); s.value = loaded ? "yes" : "no"; s.disabled = false; })
+    .catch(() => { s.title = "The dashboard is not available yet"; });
+  const el = h("section", { class: "card form-card" }, h("h2", { text: "Dashboard" }),
+    h("div", { class: "grid-2" }, field("Assign to Dashboard", s,
+      "Yes: refreshed automatically every night with the administrator's SAP user (Settings > Dashboard refresh), without e-mail. " +
+      "The dashboard always uses the latest successful Excel file of this report, whoever ran it."), h("div", {})));
+  return { el,
+    async save(tid) {
+      if (loaded === null) return;
+      const want = s.value === "yes";
+      if (want !== loaded) await api("/rpc/admin_set_task_dashboard", { method: "POST", body: JSON.stringify({ p_task: tid, p_enabled: want }) });
+    } };
+}
+
 // ------------------------------------------------------------------ task create / edit (card layout)
 // Multi-address input with removable chips. Accepts Enter, the Add button, and pasted lists separated by
 // commas, semicolons, spaces or new lines. Values are stored as the same lower-case address arrays as before.
@@ -418,6 +441,7 @@ async function editTask(id) {
   });
   syncCount();
   const viewers = viewersSection(id);
+  const dash = dashboardSection(id);
 
   // ---- e-mail on/off makes the dependent sections visibly inactive
   const emailBody = h("div", { class: "section-body" });
@@ -484,6 +508,7 @@ async function editTask(id) {
           await api(`/assignments?id=eq.${a.id}`, { method: "PATCH", body: JSON.stringify({ status: box.checked ? "active" : "inactive" }) });
       }
       await viewers.save(tid);
+      await dash.save(tid);
       tab = "admin_tasks"; render();
     } catch (x) { err.textContent = x.message; } finally { save.disabled = false; }
   } },
@@ -500,7 +525,7 @@ async function editTask(id) {
       h("div", { class: "grid-3" }, field("Frequency", f.freq), sTime, sWeek, sAnchor, sMday, sLast), schedHint),
     h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "3. Assigned employees" }), countBadge),
       picker.el),
-    viewers.el,
+    viewers.el, dash.el,
     h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "4. E-mail configuration" }),
         h("label", { class: "toggle" }, f.eon, " Send report e-mail")),
       emailBody),
@@ -736,8 +761,65 @@ function schedulerCard(st) {
               ["", toggleTask]], (st.tasks || []).filter((t) => visibleTask(t.task_id)), "No live report with a schedule."));
 }
 
+// ------------------------------------------------------------------ dashboard refresh (migration 4600)
+// Status from bah.admin_dashboard_status (null before the migration: the card is not shown). Every report set to
+// "Assign to Dashboard = Yes" is refreshed daily from the start time, one report per 15-minute slot, as an Excel-only
+// run (no e-mail) with the chosen administrator's SAP user; never two at once. Independent of task schedules.
+const DASH_RUN_TYPE = { dashboard_refresh: "dashboard refresh", run_now: "Run Now", scheduled: "scheduled run",
+  excel_only: "Excel only", view_only_excel: "view-only Excel", local_bah: "local BAH run" };
+function dashboardCard(st) {
+  if (!st) return null;
+  const c = st.config || {};
+  const on = c.enabled === true;
+  const time = inp(c.start_time || "00:00", { type: "time", step: 900 });
+  const admins = st.admins || [];
+  const who = sel(c.executor_id || (admins.find((a) => a.id === me.user_id) || admins[0] || {}).id,
+                  admins.map((a) => [a.id, `${a.name}${a.sap_user_id ? ` (SAP ${a.sap_user_id})` : " (no SAP user ID)"}`]));
+  const saveCfg = async (enabled, e) => {
+    if (!/^\d{2}:(00|15|30|45)$/.test(time.value)) { alert("Choose a start time on a quarter hour, e.g. 00:00 or 00:15."); return; }
+    e.target.disabled = true;
+    try {
+      await api("/rpc/admin_set_dashboard_refresh", { method: "POST",
+        body: JSON.stringify({ p_enabled: enabled, p_start_time: time.value, p_executor: who.value || null }) });
+      render();
+    } catch (x) { alert(x.message); e.target.disabled = false; }
+  };
+  const ready = c.executor_ready || [];
+  const reports = st.reports || [];
+  const last = (r) => { const x = r.last_refresh; if (!x) return "—";
+    const status = x.outcome === "skipped" ? "skipped" : x.status || "queued";
+    return h("div", {}, `${x.cycle_date} `, badge(status), x.reason ? h("div", { class: "muted", text: x.reason }) : null); };
+  const source = (r) => { const s = r.source; if (!s) return h("span", { class: "muted", text: "no successful Excel file yet" });
+    return h("div", {}, fmt(s.generated_at), h("div", { class: "muted",
+      text: `${DASH_RUN_TYPE[s.run_type] || s.run_type} by ${s.executed_by || "?"}${s.sap_user ? ` (SAP ${s.sap_user})` : ""}` +
+            `${s.row_count != null ? ` · ${s.row_count} rows` : ""}` })); };
+  return h("div", { class: "card" }, h("h2", { text: "Dashboard refresh" }),
+    h("p", {}, "Automatic dashboard refresh is ", badge(on ? "on" : "off"),
+      on ? `. Daily from ${c.start_time} PKT with ${c.executor_name || "?"}'s SAP user, one report every ${c.slot_minutes} minutes.`
+         : ". While off, no dashboard refresh runs; reports and their schedules are not affected either way."),
+    h("p", { class: "hint", text: "Reports set to \"Assign to Dashboard = Yes\" (in each task) are refreshed in the order below, each in its own " +
+      "15-minute slot, as Excel-only runs: no e-mail, schedules and recipients unchanged. A refresh starts only when the previous one has " +
+      "finished (never two at once). The dashboard always uses the latest successful Excel file of each report - the night refresh, " +
+      "or a newer Run Now / Excel only by anyone during the day. Failed runs never replace it." }),
+    on && ready.length ? h("div", { class: "notice", text: `The administrator's SAP user is not ready: ${ready.join("; ")}` }) : null,
+    h("div", { class: "grid-3" }, field("Start time (Pakistan time)", time, "Quarter hours only, e.g. 00:00."),
+      field("Run with the SAP user of", who, "An administrator whose SAP password is saved for the shared runner."), h("div", {})),
+    h("div", { class: "actions" },
+      on ? h("button", { class: "secondary", text: "Save start time / administrator", onclick: (e) => saveCfg(true, e) }) : null,
+      h("button", { text: on ? "Switch dashboard refresh off" : "Switch dashboard refresh on", onclick: (e) => {
+        if (!confirm(on ? "Switch the dashboard refresh OFF? A refresh already queued still finishes; no new ones start."
+                        : `Switch the dashboard refresh ON? From ${time.value} PKT (first time from now on), the ${reports.length} report(s) ` +
+                          "assigned to the dashboard run one after another with the chosen administrator's SAP user, without e-mail.")) return;
+        saveCfg(!on, e); } })),
+    h("p", { class: "hint", text: `Refresh last checked: ${st.state && st.state.last_tick_at ? fmt(st.state.last_tick_at) : "never"}.` }),
+    ...table([["#", (r) => String(r.position)], ["Report", (r) => h("strong", { text: r.name })],
+              ["Slot (PKT)", (r) => r.slot], ["Last refresh", last], ["Dashboard source (latest successful Excel)", source]],
+             reports, "No report is assigned to the dashboard yet (Tasks > Edit > Assign to Dashboard)."));
+}
+
 async function adminSettings() {
   const sched = await optionalRpc("admin_scheduler_status", {}, null);
+  const dashSt = await optionalRpc("admin_dashboard_status", {}, null);
   const rows = await api("/settings?select=key,value,updated_at");
   const get = (k) => (rows.find((r) => r.key === k) || {}).value || {};
   const liveOn = get("live_sap").manual_enabled === true;
@@ -774,7 +856,7 @@ async function adminSettings() {
         try {
           const r = await api("/rpc/admin_queue_test_email", { method: "POST", body: "{}" });
           alert(`Test e-mail queued for ${r.to}. It is sent within a few minutes; see E-mail Notifications for the result.`);
-        } catch (x) { alert(x.message); } finally { e.target.disabled = false; } } }) : null)), schedulerCard(sched)].filter(Boolean);
+        } catch (x) { alert(x.message); } finally { e.target.disabled = false; } } }) : null)), schedulerCard(sched), dashboardCard(dashSt)].filter(Boolean);
 }
 
 async function mailCall(action) {
