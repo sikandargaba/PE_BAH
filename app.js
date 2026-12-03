@@ -96,14 +96,35 @@ function renderLogin(message) {
   authPanel("Sign in", form); email.focus();
 }
 
+// SAP User ID on the setup page (migration 4400): mandatory, saved for the employee's own account with the session of
+// the one-time link, BEFORE the new password, so a refused ID can be corrected without a new link. The SAP PASSWORD is
+// never asked here (it is saved later under My SAP Credentials). An ID BAH already has is confirmed, never overwritten.
+const SAP_ID_RULE = /^[A-Za-z0-9._@-]{1,40}$/;
+const sapIdInput = () => h("input", { type: "text", autocomplete: "off", spellcheck: "false", maxlength: "40", required: true,
+  placeholder: "e.g. FIN_SF_01146", oninput: (e) => { e.target.value = e.target.value.toUpperCase().replace(/\s+/g, ""); } });
+async function saveMySapUserId(accessToken, value) {
+  const r = await fetch(`${REST}/rpc/set_my_sap_user_id`, { method: "POST",
+    headers: { apikey: KEY, authorization: `Bearer ${accessToken}`, "content-type": "application/json", "content-profile": "bah" },
+    body: JSON.stringify({ p_sap_user_id: value }) });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    throw Object.assign(new Error(j.message || "the SAP User ID could not be saved"), { sap: true });
+  }
+}
+const SAP_ID_HINT = "Your SAP login ID (not the password). It appears under My SAP Credentials, where you save the SAP password later.";
+
 function renderSetPassword(accessToken) {
   const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
   const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
+  const sap = sapIdInput();
   const err = h("div", { class: "error" });
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = "";
     if (p1.value !== p2.value) { err.textContent = "Passwords differ."; return; }
     if (p1.value.length < 12 || !/[A-Za-z]/.test(p1.value) || !/[0-9]/.test(p1.value)) { err.textContent = "At least 12 characters with letters and digits."; return; }
+    if (!SAP_ID_RULE.test(sap.value.trim())) { err.textContent = "Enter your SAP User ID (letters, digits and . _ @ - only)."; return; }
+    try { await saveMySapUserId(accessToken, sap.value.trim()); }
+    catch (x) { err.textContent = `SAP User ID not saved: ${x.message}`; return; }
     const r = await fetch(`${AUTH}/user`, { method: "PUT", headers: { apikey: KEY, authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
                                            body: JSON.stringify({ password: p1.value }) });
     p1.value = p2.value = "";
@@ -111,7 +132,9 @@ function renderSetPassword(accessToken) {
     await fetch(`${AUTH}/logout`, { method: "POST", headers: { apikey: KEY, authorization: `Bearer ${accessToken}` } }).catch(() => {});
     renderLogin("Password set. Sign in with your official e-mail and the new password.");
   } }, h("label", { class: "field" }, "New password (min. 12, letters and digits)", p1),
-     h("label", { class: "field" }, "Repeat", p2), h("button", { class: "primary", text: "Save password" }), err);
+     h("label", { class: "field" }, "Repeat", p2),
+     h("label", { class: "field" }, "SAP User ID", sap, h("span", { class: "hint", text: SAP_ID_HINT })),
+     h("button", { class: "primary", text: "Save password" }), err);
   authPanel("Set your BAH password", form);
 }
 
@@ -125,12 +148,14 @@ function renderSafeSetup(tokenHash) {
   let accessToken = null;                            // short-lived session from the verification, memory only
   const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
   const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "12", required: true });
+  const sap = sapIdInput();
   const err = h("div", { class: "error" });
   const btn = h("button", { class: "primary", text: "Save password" });
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = "";
     if (p1.value !== p2.value) { err.textContent = "Passwords differ."; return; }
     if (!PW_RULE(p1.value)) { err.textContent = "At least 12 characters with letters and digits."; return; }
+    if (!SAP_ID_RULE.test(sap.value.trim())) { err.textContent = "Enter your SAP User ID (letters, digits and . _ @ - only)."; return; }
     btn.disabled = true;
     try {
       if (!accessToken) {
@@ -142,6 +167,7 @@ function renderSafeSetup(tokenHash) {
         if (!v.ok || !j.access_token) throw Object.assign(new Error(), { final: true });
         accessToken = j.access_token;
       }
+      await saveMySapUserId(accessToken, sap.value.trim());   // before the password: a refused ID can be corrected here
       const r = await fetch(`${AUTH}/user`, { method: "PUT", headers: { apikey: KEY, authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
                                              body: JSON.stringify({ password: p1.value }) });
       if (!r.ok) {                                   // e.g. password refused by the server policy: retry, link already used
@@ -154,13 +180,15 @@ function renderSafeSetup(tokenHash) {
       accessToken = null;
       renderLogin("Password set. Sign in with your official e-mail and the new password.");
     } catch (x) {
+      if (x && x.sap) { err.textContent = `SAP User ID not saved: ${x.message}. Correct it and press Save password again.`; return; }
       p1.value = p2.value = "";
       if (x && x.final) { renderLogin("This setup link is invalid, has expired or was already used. Ask the BAH administrator for a new one."); return; }
       err.textContent = "Could not reach BAH. Check the connection and press Save password again.";
     } finally { btn.disabled = false; }
   } }, h("p", { class: "hint", text: "Choose your BAH password. The link works once: it is used when you press Save password." }),
      h("label", { class: "field" }, "New password (min. 12, letters and digits)", p1),
-     h("label", { class: "field" }, "Repeat", p2), btn, err);
+     h("label", { class: "field" }, "Repeat", p2),
+     h("label", { class: "field" }, "SAP User ID", sap, h("span", { class: "hint", text: SAP_ID_HINT })), btn, err);
   authPanel("Set your BAH password", form);
 }
 
