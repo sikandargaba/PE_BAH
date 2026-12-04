@@ -96,18 +96,9 @@ function reportSummaries() {
 
 // ------------------------------------------------------------------ dashboard (same KPI layout as the local BAH)
 async function adminDashboard() {
-  // 04-Dec-2026: the KPI card groups (People & runners, Tasks, Runs - last 7 days, Cloud e-mail - last 7 days) are no
-  // longer shown here; the report summaries and the recent execution history stay.
-  const since = new Date(Date.now() - 7 * 86400000).toISOString();
-  const occ = await api(`/occurrences?select=task_id,status,kind,due_at,tasks(name,description),executions(status,finished_at,row_count)&due_at=gte.${since}&order=due_at.desc&limit=200`)
-    .then((r) => r.filter((o) => visibleTask(o.task_id)));
-  return [
-    reportSummaries(),
-    h("div", { class: "card" }, h("h2", { text: "Recent execution history" }),
-      ...table([["Task", (o) => repName(o.tasks)], ["Type", (o) => o.kind === "relay" ? "local BAH run" : o.kind],
-                ["Due", (o) => fmt(o.due_at)], ["Status", (o) => badge(o.status)],
-                ["Rows", (o) => { const e = (o.executions || [])[0]; return e && e.row_count != null ? rowsText(e) : "—"; }]],
-               occ.slice(0, 10), "No executions yet."))];
+  // 04-Dec-2026 (owner): the dashboard shows the report summaries only - the KPI card groups (People & runners, Tasks,
+  // Runs, Cloud e-mail) and the Recent execution history are no longer shown here (runs stay under Runs).
+  return [reportSummaries()];
 }
 function inp(value, attrs = {}) { return h("input", { value: value ?? "", ...attrs }); }
 function sel(value, options) {
