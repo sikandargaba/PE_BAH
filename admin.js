@@ -22,75 +22,155 @@ const RULE_LABELS = { today: "Today (execution date)", previous_day: "Previous D
 const SYNC_NOTE = "Synchronised from the local BAH: description, execution mode, status, report parameters, e-mail settings and schedule " +
   "are maintained in the local BAH portal and overwrite this copy within 15 minutes (local wins). The local BAH runs this report; the cloud sends its e-mail.";
 
-// ------------------------------------------------------------------ report summaries (migrations 4600/4700)
-// Each summary is computed by the Edge Function dashboard-data from the report's dashboard source: the latest
-// successful Excel file, whoever ran it. Read only. Totals are checked against the row count of that run and the
-// workbook's own Total row; a failed check is shown, never hidden.
-// amounts in whole rupees (owner 04-Dec-2026); totals are computed exactly and only rounded for display
+// ------------------------------------------------------------------ Finance & Operations dashboard (redesign 04-Dec-2026)
+// Figures come from the Edge Function dashboard-data: each report's latest successful Excel file (whoever ran it -
+// migration 4600), only for reports the signed-in user may see (migration 5100). Every card names the exact file its
+// figures were read from; "View source Excel" opens that same file through dashboard-source (authorised per task).
+// Calculations are unchanged; this block only presents them. Amounts in whole rupees.
 const PKR = new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const pkr = (v) => `PKR ${PKR.format(Math.round(v) || 0)}`;
-// rows without data are not shown (owner 04-Dec-2026): every value 0 / an ageing bucket without shipments
+const NUM = new Intl.NumberFormat("en-US");
+const num = (v) => NUM.format(v || 0);
 const hasData = (values) => values.some((v) => v !== null && v !== undefined && v !== 0);
-const SRC_TYPE = { dashboard_refresh: "dashboard refresh", run_now: "Run Now", scheduled: "scheduled run",
-  excel_only: "Excel only", view_only_excel: "view-only Excel", local_bah: "local BAH run" };
-function summaryTable(s) {
-  const num = (m, v) => m.format === "pkr" ? pkr(v) : String(v);
-  return h("div", { class: "tablewrap" }, h("table", { class: "sumtable" },
-    h("thead", {}, h("tr", {}, h("th", { text: s.group_label }), ...s.measures.map((m) => h("th", { class: "num", text: m.label })))),
-    h("tbody", {}, ...s.rows.filter((r) => hasData(r.values)).map((r) => h("tr", {}, h("td", { text: r.group }),
-                                          ...r.values.map((v, j) => h("td", { class: "num", text: num(s.measures[j], v) })))),
-      h("tr", { class: "total" }, h("td", { text: "Total" }), ...s.total.map((v, j) => h("td", { class: "num", text: num(s.measures[j], v) }))))));
+// display order (task ids; anything else follows alphabetically)
+const DASH_ORDER = ["766b5bb4-cb8c-4092-ad7b-543bfcbfa0f5",   // Bank Advices or Retirement Pending
+                    "65f389ee-495b-4f34-9691-a99daa5725e5",   // LC Margin Held
+                    "section",                                  // Foreign Vendor Shipment Monitoring
+                    "388ed79b-4d0a-4371-8cc4-b117f698fe1d",   // Resigned Employees' Assets
+                    "c16ced2c-b891-40d7-9ebc-4f3ca57b9ad1",   // Clearing Agent - Advance vs. Invoice
+                    "23680fb5-2a0f-4f4b-a5b8-fb00b073a1a0"];  // Pending Knock-off - Imported Foreign Vendors
+const dashRank = (id) => { const i = DASH_ORDER.indexOf(id); return i < 0 ? 99 : i; };
+const srcStamp = (s) => s && s.generated_at ? new Date(s.generated_at).toLocaleString("en-GB",
+  { timeZone: "Asia/Karachi", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
+
+async function openSourceExcel(taskId, fileId, btn) {
+  btn.disabled = true;
+  try {
+    const r = await fetch(`${FN}/dashboard-source`, { method: "POST", body: JSON.stringify({ task_id: taskId, file_id: fileId }),
+      headers: { apikey: KEY, authorization: `Bearer ${await token()}`, "content-type": "application/json" } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.url) throw new Error("This Excel file is not available to you.");
+    window.location.assign(j.url);                       // 5-minute signed link, audited by the database
+  } catch (x) { alert(x.message); } finally { btn.disabled = false; }
 }
-// A combined section (migration 4800): one row per stage (never added together) and an ageing table per stage.
-// Layout is provisional (owner: visual design later); the numbers and checks are final.
-function sectionCard(sec) {
-  const val = (v) => v === null || v === undefined ? "—" : pkr(v);
+// the discreet source line of a card: "Excel 04 Dec, 01:02 · View source Excel"
+function sourceLine(taskId, s) {
+  if (!s) return h("div", { class: "dash-src", text: "No successful Excel yet" });
+  const stamp = srcStamp(s);
+  return h("div", { class: "dash-src", title: s.executed_by ? `Run by ${s.executed_by}${s.sap_user ? ` (SAP ${s.sap_user})` : ""}` : "" },
+    h("span", { text: stamp ? `Excel ${stamp}` : "Excel" }),
+    s.file_id ? h("button", { type: "button", class: "link", text: "View source Excel", onclick: (e) => openSourceExcel(taskId, s.file_id, e.currentTarget) }) : null);
+}
+const kpiTile = (label, value, sub, cls = "") => h("div", { class: `dash-kpi ${cls}` },
+  h("div", { class: "dash-kpi-label", text: label }), h("div", { class: "dash-kpi-value", text: value }),
+  sub ? h("div", { class: "dash-kpi-sub", text: sub }) : null);
+const fmtMeasure = (m, v) => m.format === "pkr" ? pkr(v) : num(v);
+
+// horizontal bars: one row per group (bank, category); bar = the amount (or the count when there is no amount)
+function barList(sm) {
+  const si = sm.measures.findIndex((m) => m.op === "sum"), ci = sm.measures.findIndex((m) => m.op === "count");
+  const k = si >= 0 ? si : ci;
+  const rows = sm.rows.filter((r) => hasData(r.values)).sort((a, b) => Math.abs(b.values[k] || 0) - Math.abs(a.values[k] || 0));
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.values[k] || 0)));
+  return h("div", { class: "dash-bars" }, ...rows.map((r) => {
+    const fill = h("span", { class: "dash-bar-fill" });
+    fill.style.width = `${Math.max(2, Math.round(Math.abs(r.values[k] || 0) / max * 100))}%`;   // CSSOM: allowed by the CSP
+    return h("div", { class: "dash-bar-row" },
+      h("div", { class: "dash-bar-name", text: r.group, title: r.group }),
+      h("div", { class: "dash-bar-track" }, fill),
+      h("div", { class: "dash-bar-val", text: fmtMeasure(sm.measures[k], r.values[k]) }),
+      ci >= 0 && k !== ci ? h("div", { class: "dash-bar-count", text: num(r.values[ci]), title: sm.measures[ci].label }) : null);
+  }));
+}
+// ageing: four columns (0-30 ... Above 90), height = amount (or count); count and amount labelled
+function ageingColumns(buckets, pick, unit = "items") {   // pick(bucket) -> { count, value|null }
+  const data = buckets.map((b) => ({ b, ...pick(b) }));
+  const useValue = data.some((d) => d.value !== null && d.value !== undefined);
+  const max = Math.max(1, ...data.map((d) => Math.abs(useValue ? d.value || 0 : d.count || 0)));
+  return h("div", { class: "dash-age" }, ...data.map((d) => {
+    const col = h("span", { class: "dash-age-col" });
+    col.style.height = `${Math.max(3, Math.round(Math.abs(useValue ? d.value || 0 : d.count || 0) / max * 100))}%`;
+    return h("div", { class: "dash-age-item" },
+      h("div", { class: "dash-age-top", text: useValue ? pkr(d.value || 0) : num(d.count) }),
+      h("div", { class: "dash-age-bar" }, col),
+      h("div", { class: "dash-age-label", text: d.b }),
+      useValue ? h("div", { class: "dash-age-sub", text: `${num(d.count)} ${unit}` }) : null);
+  }));
+}
+
+// one report card: KPI tiles from the first summary's totals, then breakdowns (bars) and ageing (columns)
+function reportCard(rep) {
+  const sums = (rep.summaries || []).filter((s) => !s.error);
+  const head = h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source));
+  const card = h("section", { class: "dash-card" }, head);
+  if (rep.error) { card.append(h("div", { class: "dash-note", text: rep.error })); return card; }
+  const first = sums[0];
+  const tileLabel = (m) => m.op === "count" ? m.label
+    : /amount/i.test(m.label) ? "Total amount" : `Total ${m.label.replace(/^Total /, "")}`;
+  if (first && (first.measures.some((m) => m.op === "sum") || first.rows.length <= 1)) {
+    card.append(h("div", { class: "dash-kpis" }, ...first.measures.map((m, j) => kpiTile(tileLabel(m), fmtMeasure(m, first.total[j])))));
+  }
+  for (const sm of sums) {
+    const isAgeing = /ageing|aging/i.test(`${sm.group_label} ${sm.title}`);
+    if (sm.rows.length <= 1 && !isAgeing) continue;          // a single total row: the KPI tiles already show it
+    card.append(h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title.replace(/ summary$/i, "") }),
+      isAgeing ? ageingColumns(sm.rows.map((r) => r.group), (b) => { const r = sm.rows.find((x) => x.group === b);
+        const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum");
+        return { count: r ? r.values[ci] : 0, value: si >= 0 ? (r ? r.values[si] : 0) : null }; },
+        (sm.measures.find((m) => m.op === "count") || { label: "items" }).label.replace(/^No\. of /i, "").toLowerCase())
+        : barList(sm)));
+  }
+  for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
+  for (const sm of sums) for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+  return card;
+}
+
+// the shipment section: three stage cards side by side, then ONE ageing comparison of the stages (never added up)
+function shipmentSection(sec) {
   const stages = sec.stages || [];
-  const srcText = (st) => st.source ? `${fmt(st.source.generated_at)} · ${SRC_TYPE[st.source.run_type] || st.source.run_type}` : "—";
-  const stageTable = h("div", { class: "tablewrap" }, h("table", { class: "sumtable" },
-    h("thead", {}, h("tr", {}, h("th", { text: "Stage" }), h("th", { class: "num", text: "Number of Shipments" }),
-      h("th", { class: "num", text: "Shipment Value" }), h("th", { text: "Report lines" }), h("th", { text: "Source (latest successful Excel)" }))),
-    h("tbody", {}, ...stages.filter((st) => !st.error && st.shipments > 0).map((st) => h("tr", {}, h("td", { text: st.label }),
-      h("td", { class: "num", text: st.error ? "—" : String(st.shipments) }),
-      h("td", { class: "num", text: st.error ? "—" : st.value === null ? "not in report" : val(st.value) }),
-      h("td", { text: st.error ? "—" : String(st.lines) }), h("td", { text: srcText(st) }))))));
-  const ageing = stages.filter((st) => !st.error && st.shipments > 0).map((st) => h("div", { class: "sumblock" }, h("h3", { text: `Ageing - ${st.label}` }),
-    h("div", { class: "tablewrap" }, h("table", { class: "sumtable" },
-      h("thead", {}, h("tr", {}, h("th", { text: "Ageing (days)" }), h("th", { class: "num", text: "Shipments" }),
-        st.value !== null ? h("th", { class: "num", text: st.value_label || "Shipment Value" }) : null)),
-      h("tbody", {}, ...st.ageing.filter((a) => a.shipments > 0).map((a) => h("tr", {}, h("td", { text: a.bucket }), h("td", { class: "num", text: String(a.shipments) }),
-          st.value !== null ? h("td", { class: "num", text: val(a.value) }) : null)),
-        h("tr", { class: "total" }, h("td", { text: "Total" }), h("td", { class: "num", text: String(st.shipments) }),
-          st.value !== null ? h("td", { class: "num", text: val(st.value) }) : null)))),
-    ...(st.checks || []).filter((c) => !c.ok).map((c) => h("div", { class: "notice", text: `Check failed: ${c.detail}` }))));
-  return h("div", { class: "card" }, h("h2", { text: sec.title }),
-    sec.error ? h("div", { class: "notice", text: `Not available: ${sec.error}` }) : null,
-    h("p", { class: "hint", text: sec.note || "" }),
-    h("div", { class: "sumblock" }, h("h3", { text: "Stage-wise summary" }), stageTable),
-    ...stages.filter((st) => st.error).map((st) => h("div", { class: "notice", text: `${st.label}: ${st.error}` })),
-    ...ageing);
+  const tiles = h("div", { class: "dash-stages" }, ...stages.map((st, i) => h("div", { class: `dash-stage s${i + 1}` },
+    h("div", { class: "dash-stage-name", text: st.label }),
+    st.error ? h("div", { class: "dash-note", text: st.error }) : h("div", {},
+      h("div", { class: "dash-kpi-value", text: num(st.shipments) }),
+      h("div", { class: "dash-kpi-sub", text: `unique shipments · ${num(st.lines)} report lines` }),
+      h("div", { class: "dash-stage-value", text: st.value === null ? "Value not in report" : pkr(st.value) })),
+    sourceLine(st.task_id, st.source))));
+  const ok = stages.filter((st) => !st.error);
+  const buckets = sec.buckets || [];
+  const maxCount = Math.max(1, ...ok.flatMap((st) => st.ageing.map((a) => a.shipments)));
+  const grid = h("div", { class: "dash-cmp" },
+    h("div", { class: "dash-cmp-row head" }, h("div", { text: "Ageing (days)" }), ...ok.map((st, i) => h("div", { class: `s${i + 1}`, text: st.label }))),
+    ...buckets.map((b) => h("div", { class: "dash-cmp-row" }, h("div", { class: "dash-cmp-bucket", text: b }),
+      ...ok.map((st, i) => { const a = st.ageing.find((x) => x.bucket === b) || { shipments: 0, value: st.value === null ? null : 0 };
+        const fill = h("span", { class: `dash-bar-fill s${i + 1}` });
+        fill.style.width = `${a.shipments ? Math.max(4, Math.round(a.shipments / maxCount * 100)) : 0}%`;
+        return h("div", { class: "dash-cmp-cell" }, h("div", { class: "dash-bar-track" }, fill),
+          h("div", { class: "dash-cmp-val" }, h("strong", { text: num(a.shipments) }),
+            a.value !== null && a.value !== undefined ? h("span", { text: ` · ${pkr(a.value)}` }) : null)); }))));
+  const card = h("section", { class: "dash-card dash-wide" },
+    h("div", { class: "dash-card-head" }, h("h3", { text: sec.title }),
+      h("div", { class: "dash-src", text: "GRN → QC Inspection → Invoice" })),
+    tiles,
+    ok.length ? h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: "Ageing comparison (shipments · value where available)" }), grid) : null,
+    h("div", { class: "dash-foot", text: "Stages are not added together - one shipment can be pending in more than one stage. Shipments are counted once per stage; report lines are the Excel rows." }));
+  for (const st of ok) for (const c of (st.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `${st.label} - check failed: ${c.detail}` }));
+  return card;
 }
+
 function reportSummaries() {
-  const box = h("div", {}, h("div", { class: "card" }, h("h2", { text: "Report summaries" }), h("p", { class: "hint", text: "Loading the latest Excel files…" })));
+  const box = h("div", { class: "dash" }, h("div", { class: "dash-loading", text: "Loading the latest figures…" }));
   (async () => {
     try {
       const r = await fetch(`${FN}/dashboard-data`, { method: "POST", body: "{}",
         headers: { apikey: KEY, authorization: `Bearer ${await token()}`, "content-type": "application/json" } });
-      if (r.status === 404) { box.replaceChildren(); return; }             // before the function is deployed
+      if (r.status === 404) { box.replaceChildren(); return; }
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error("The report summaries are not available.");
-      box.replaceChildren(...(j.sections || []).map(sectionCard), ...(j.reports || []).map((rep) => {
-        const s = rep.source;
-        // who ran it / with which SAP user: administrators only (the database returns it only to them)
-        const src = s ? `Source: latest successful Excel - ${fmt(s.generated_at)}, ${SRC_TYPE[s.run_type] || s.run_type}` +
-                        `${s.executed_by ? ` by ${s.executed_by}` : ""}${s.sap_user ? ` (SAP ${s.sap_user})` : ""} · ${s.row_count} rows` : "";
-        return h("div", { class: "card" }, h("h2", { text: rep.name }), src ? h("p", { class: "hint", text: src }) : null,
-          rep.error ? h("div", { class: "notice", text: `Not available: ${rep.error}` }) : null,
-          ...(rep.summaries || []).map((sm) => h("div", { class: "sumblock" }, h("h3", { text: sm.title }),
-            sm.error ? h("div", { class: "notice", text: `Not available: ${sm.error}` }) : summaryTable(sm),
-            ...(sm.checks || []).filter((c) => !c.ok).map((c) => h("div", { class: "notice", text: `Check failed: ${c.detail}` })))));
-      }));
-    } catch (x) { box.replaceChildren(h("div", { class: "card" }, h("h2", { text: "Report summaries" }), h("div", { class: "notice", text: x.message }))); }
+      if (!r.ok) throw new Error("The dashboard figures are not available.");
+      const items = [...(j.sections || []).map((s) => ({ rank: dashRank("section"), name: s.title, el: shipmentSection(s) })),
+                     ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.task_id), name: rep.name, el: reportCard(rep) }))]
+        .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+      box.replaceChildren(...(items.length ? [h("div", { class: "dash-grid" }, ...items.map((x) => x.el))] : []));
+    } catch (x) { box.replaceChildren(h("div", { class: "notice", text: x.message })); }
   })();
   return box;
 }
@@ -1147,7 +1227,7 @@ async function adminReleases() {
                 ["", actions]], rels, "No releases yet."))];
 }
 
-const ADMIN_TABS = ["Overview", ["admin_dashboard", "Dashboard", "Operational overview - cloud BAH."],
+const ADMIN_TABS = ["Overview", ["admin_dashboard", "Dashboard", "Finance & Operations - figures from the latest successful Excel of each report."],
   "Automation", ["admin_templates", "Static Reports", "Single SAP report definitions: T-Code, variant and date conditions. Editing creates a new version; existing tasks keep their copy."],
   ["admin_dynamic", "Dynamic Reports", "Multi-source report definitions such as LC Margin Held. Editing creates a new version; tasks choose when to use it."],
   ["admin_month_end", "Monthly Reporting Workings", "Month-end closing packs: several SAP reports for the previous month, each e-mailed as its own Excel file."],

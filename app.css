@@ -304,3 +304,70 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .sumblock h3 { font-size: var(--fs); font-weight: 650; margin: 0 0 var(--s2); color: var(--text); }
 .sumtable th.num, .sumtable td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sumtable tr.total td { font-weight: 650; border-top: 2px solid var(--border); }
+
+/* ===================== Finance & Operations dashboard (redesign 04-Dec-2026) ===================== */
+.dash-loading { color: var(--muted); font-size: var(--fs-sm); padding: var(--s4) 0; }
+.dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); align-items: start; }
+.dash-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-xs);
+             padding: var(--s5); min-width: 0; }
+.dash-wide { grid-column: 1 / -1; }
+.dash-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); flex-wrap: wrap; margin-bottom: var(--s4); }
+.dash-card-head h3 { margin: 0; font-size: var(--fs-md); font-weight: 650; color: var(--text); letter-spacing: -.005em; }
+.dash-src { display: flex; gap: var(--s2); align-items: baseline; font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; }
+.dash-src button.link { font-size: var(--fs-xs); padding: 0; color: var(--brand); font-weight: 550; }
+.dash-src button.link::before { content: "↓ "; }
+.dash-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s3); margin-bottom: var(--s4); }
+.dash-kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r); padding: var(--s3) var(--s4); }
+.dash-kpi-label { font-size: var(--fs-xs); color: var(--muted); font-weight: 550; text-transform: uppercase; letter-spacing: .04em; }
+.dash-kpi-value { font-size: 22px; font-weight: 700; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.dash-kpi-sub { font-size: var(--fs-xs); color: var(--faint); margin-top: 2px; }
+.dash-block + .dash-block { margin-top: var(--s5); }
+.dash-block-title { font-size: var(--fs-sm); font-weight: 650; color: var(--text-2); margin-bottom: var(--s3); }
+.dash-note { font-size: var(--fs-sm); color: var(--muted); background: var(--surface-2); border-radius: var(--r-sm); padding: var(--s2) var(--s3); margin-top: var(--s2); }
+.dash-foot { font-size: var(--fs-xs); color: var(--faint); margin-top: var(--s4); }
+/* horizontal bars */
+.dash-bars { display: grid; gap: var(--s2); }
+.dash-bar-row { display: grid; grid-template-columns: minmax(90px, 32%) 1fr auto 28px; gap: var(--s3); align-items: center; font-size: var(--fs-sm); }
+.dash-bar-name { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-bar-track { height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+.dash-bar-fill { display: block; height: 100%; background: var(--brand-2); border-radius: 99px; }
+.dash-bar-val { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; text-align: right; white-space: nowrap; }
+.dash-bar-count { font-size: var(--fs-xs); color: var(--muted); background: var(--surface-2); border-radius: 99px; text-align: center; padding: 1px 0; }
+/* ageing columns */
+.dash-age { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); align-items: end; }
+.dash-age-item { text-align: center; min-width: 0; }
+.dash-age-top { font-size: var(--fs-xs); font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-age-bar { height: 84px; display: flex; align-items: flex-end; justify-content: center; margin: var(--s1) 0; border-bottom: 1px solid var(--border); }
+.dash-age-col { display: block; width: 60%; max-width: 46px; background: var(--brand-2); border-radius: 4px 4px 0 0; }
+.dash-age-item:nth-child(2) .dash-age-col { background: #4fb6a5; }
+.dash-age-item:nth-child(3) .dash-age-col { background: #e3a13b; }
+.dash-age-item:nth-child(4) .dash-age-col { background: #d9634c; }
+.dash-age-label { font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; }
+.dash-age-sub { font-size: var(--fs-xs); color: var(--faint); }
+/* shipment stages */
+.dash-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s4); }
+.dash-stage { border: 1px solid var(--border); border-radius: var(--r); padding: var(--s3) var(--s4); border-top: 3px solid var(--brand-2); display: flex; flex-direction: column; gap: var(--s1); }
+.dash-stage.s2 { border-top-color: #6a7fd6; } .dash-stage.s3 { border-top-color: #e3a13b; }
+.dash-stage-name { font-size: var(--fs-xs); color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
+.dash-stage-value { font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; margin-top: var(--s1); font-variant-numeric: tabular-nums; }
+.dash-stage .dash-src { margin-top: auto; padding-top: var(--s2); }
+.dash-cmp { display: grid; gap: var(--s2); }
+.dash-cmp-row { display: grid; grid-template-columns: 96px repeat(3, minmax(0, 1fr)); gap: var(--s3); align-items: center; font-size: var(--fs-sm); }
+.dash-cmp-row.head { font-size: var(--fs-xs); color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
+.dash-cmp-bucket { color: var(--text-2); font-weight: 600; }
+.dash-cmp-cell { display: grid; gap: 3px; }
+.dash-cmp-val { font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-cmp-val strong { color: var(--text); font-size: var(--fs-sm); }
+.dash-bar-fill.s2 { background: #6a7fd6; } .dash-bar-fill.s3 { background: #e3a13b; }
+@media (max-width: 1100px) { .dash-grid { grid-template-columns: 1fr; } }
+@media (max-width: 720px) {
+  .dash-card { padding: var(--s4); }
+  .dash-stages, .dash-kpis { grid-template-columns: 1fr; }
+  .dash-kpi-value { font-size: 20px; }
+  .dash-bar-row { grid-template-columns: minmax(70px, 30%) 1fr auto; gap: var(--s2); }
+  .dash-bar-count { display: none; }
+  .dash-age { gap: var(--s1); }
+  .dash-age-top { font-size: 10px; }
+  .dash-cmp-row { grid-template-columns: 58px repeat(3, minmax(0, 1fr)); gap: var(--s2); }
+  .dash-cmp-val span { display: none; }
+}
