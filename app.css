@@ -387,6 +387,9 @@ details.subsection label.field { margin-bottom: var(--s3); }
              border: 1px solid var(--bad-bd); border-radius: 99px; padding: 0 6px; }
 .dash-table th, .dash-table td { padding: 7px 12px; }
 .dash-table tbody tr:hover td { background: var(--surface-2); }
+.dash-age-table { max-width: 520px; max-height: none; }
+.dash-age-table tfoot th { background: var(--surface-2); border-top: 2px solid var(--border); font-weight: 700; color: var(--text); }
+.dash-age-table tfoot th:first-child { text-align: left; }
 .dash-cur { margin-left: var(--s2); font-size: var(--fs-xs); color: var(--muted); font-weight: 600; }
 .dash-kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dash-kpi.zero .dash-kpi-value { color: var(--faint); }

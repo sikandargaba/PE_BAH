@@ -97,6 +97,25 @@ function ageingColumns(buckets, pick, unit = "items") {   // pick(bucket) -> { c
       useValue ? h("div", { class: "dash-age-sub", text: `${num(d.count)} ${unit}` }) : null);
   }));
 }
+// ageing as a compact table (owner 04-Dec-2026, Receivable Against Insurance Claim): Bucket | No. of Items | Amount (PKR),
+// the four fixed buckets + Total; a zero bucket shows "—", negative amounts in brackets; total = sum of every row
+const AGE_BUCKETS = [["0–30", "0–30"], ["31–60", "31–60"], ["61–90", "61–90"], ["Above 90", "Above 90 days"]];
+const pkrPlain = (v) => { const r = Math.round(v || 0); return r < 0 ? `(${PKR.format(-r)})` : PKR.format(r); };
+function ageingTable(sm) {
+  const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum");
+  const val = (r, i) => (r && i >= 0 ? Number(r.values[i]) || 0 : 0);
+  const rows = AGE_BUCKETS.map(([key, label]) => ({ label, r: sm.rows.find((x) => x.group === key) }));
+  // any row outside the four buckets (e.g. "(No ageing)") is listed too, so the Total always reconciles
+  for (const r of sm.rows) if (!AGE_BUCKETS.some(([k]) => k === r.group) && hasData(r.values)) rows.push({ label: r.group, r });
+  const cell = (n, amt) => n === 0 && amt === 0 ? "—" : null;
+  const line = (label, n, amt, tag = "td") => h("tr", {}, h(tag, { text: label }),
+    h(tag, { class: "num", text: cell(n, amt) || num(n) }), h(tag, { class: "num", text: cell(n, amt) || pkrPlain(amt) }));
+  const tn = rows.reduce((a, x) => a + val(x.r, ci), 0), ta = rows.reduce((a, x) => a + val(x.r, si), 0);
+  return h("div", { class: "dash-table dash-age-table" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", { text: "Ageing Bucket" }), h("th", { class: "num", text: "No. of Items" }), h("th", { class: "num", text: "Amount (PKR)" }))),
+    h("tbody", {}, ...rows.map((x) => line(x.label, val(x.r, ci), val(x.r, si)))),
+    h("tfoot", {}, line("Total", tn, ta, "th"))));
+}
 
 // PO-wise knock-off status (migration 5300): four KPI tiles and the PO table (per PO and document currency)
 const STATUS_CLASS = { "Complete Knock-off": "ok", "Partial Knock-off": "warn", "Pending / Not Knocked-off": "pend" };
@@ -161,7 +180,7 @@ function reportCard(rep) {
     for (const sm of ages) {
       const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum");
       card.append(h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title.replace(/ summary$/i, " Summary") }),
-        ageingColumns(sm.rows.map((r) => r.group), (b) => { const r = sm.rows.find((x) => x.group === b);
+        /insurance claim/i.test(rep.name) ? ageingTable(sm) : ageingColumns(sm.rows.map((r) => r.group), (b) => { const r = sm.rows.find((x) => x.group === b);
           return { count: r && ci >= 0 ? r.values[ci] : 0, value: si >= 0 ? (r ? r.values[si] : 0) : null }; },
           (ci >= 0 ? sm.measures[ci].label : "items").replace(/^No\. of /i, "").toLowerCase())));
     }
