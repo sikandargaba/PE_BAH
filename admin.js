@@ -129,6 +129,15 @@ function reportCard(rep) {
     for (const c of (po.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
     return card;
   }
+  // category counts (migration 5400, Clearing Agent Remarks): one KPI tile per category, number of POs each
+  const cat = (rep.summaries || []).find((s) => !s.error && s.kind === "category_counts");
+  if (cat) {
+    const card = h("section", { class: "dash-card" },
+      h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
+      h("div", { class: "dash-kpis dash-kpis-4" }, ...cat.cards.map((c) => kpiTile(c.label, num(c.count), cat.unit, c.count ? "" : "zero"))));
+    for (const c of (cat.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+    return card;
+  }
   const sums = (rep.summaries || []).filter((s) => !s.error);
   const head = h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source));
   const card = h("section", { class: "dash-card" }, head);
