@@ -81,8 +81,9 @@ function reportSummaries() {
       if (!r.ok) throw new Error("The report summaries are not available.");
       box.replaceChildren(...(j.sections || []).map(sectionCard), ...(j.reports || []).map((rep) => {
         const s = rep.source;
+        // who ran it / with which SAP user: administrators only (the database returns it only to them)
         const src = s ? `Source: latest successful Excel - ${fmt(s.generated_at)}, ${SRC_TYPE[s.run_type] || s.run_type}` +
-                        ` by ${s.executed_by || "?"}${s.sap_user ? ` (SAP ${s.sap_user})` : ""} · ${s.row_count} rows` : "";
+                        `${s.executed_by ? ` by ${s.executed_by}` : ""}${s.sap_user ? ` (SAP ${s.sap_user})` : ""} · ${s.row_count} rows` : "";
         return h("div", { class: "card" }, h("h2", { text: rep.name }), src ? h("p", { class: "hint", text: src }) : null,
           rep.error ? h("div", { class: "notice", text: `Not available: ${rep.error}` }) : null,
           ...(rep.summaries || []).map((sm) => h("div", { class: "sumblock" }, h("h3", { text: sm.title }),

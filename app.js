@@ -494,6 +494,8 @@ async function employeeDashboard() {
     return e && e.error_class ? `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : "—"; };
   return [
     h("div", { class: "card" }, h("h2", { text: `Welcome, ${me.full_name}` }), h("div", { class: "muted", text: me.email || "" })),
+    // dashboard KPIs of the reports this user is assigned to or has View-Only access to (the database decides; none -> nothing shown)
+    reportSummaries(),
     h("div", { class: "grid2" },
       group("My tasks", kpi("Assigned tasks", tasks.length), kpi("Active", n(tasks, (t) => t.status === "active"), "ok")),
       shared ? group("Where my reports run", kpi("Runner", "shared BAH runner", "ok"), kpi("Your PC", "not needed"))
