@@ -26,15 +26,18 @@ const SYNC_NOTE = "Synchronised from the local BAH: description, execution mode,
 // Each summary is computed by the Edge Function dashboard-data from the report's dashboard source: the latest
 // successful Excel file, whoever ran it. Read only. Totals are checked against the row count of that run and the
 // workbook's own Total row; a failed check is shown, never hidden.
-const PKR = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const pkr = (v) => `PKR ${PKR.format(v)}`;
+// amounts in whole rupees (owner 04-Dec-2026); totals are computed exactly and only rounded for display
+const PKR = new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+const pkr = (v) => `PKR ${PKR.format(Math.round(v) || 0)}`;
+// rows without data are not shown (owner 04-Dec-2026): every value 0 / an ageing bucket without shipments
+const hasData = (values) => values.some((v) => v !== null && v !== undefined && v !== 0);
 const SRC_TYPE = { dashboard_refresh: "dashboard refresh", run_now: "Run Now", scheduled: "scheduled run",
   excel_only: "Excel only", view_only_excel: "view-only Excel", local_bah: "local BAH run" };
 function summaryTable(s) {
   const num = (m, v) => m.format === "pkr" ? pkr(v) : String(v);
   return h("div", { class: "tablewrap" }, h("table", { class: "sumtable" },
     h("thead", {}, h("tr", {}, h("th", { text: s.group_label }), ...s.measures.map((m) => h("th", { class: "num", text: m.label })))),
-    h("tbody", {}, ...s.rows.map((r) => h("tr", {}, h("td", { text: r.group }),
+    h("tbody", {}, ...s.rows.filter((r) => hasData(r.values)).map((r) => h("tr", {}, h("td", { text: r.group }),
                                           ...r.values.map((v, j) => h("td", { class: "num", text: num(s.measures[j], v) })))),
       h("tr", { class: "total" }, h("td", { text: "Total" }), ...s.total.map((v, j) => h("td", { class: "num", text: num(s.measures[j], v) }))))));
 }
@@ -47,15 +50,15 @@ function sectionCard(sec) {
   const stageTable = h("div", { class: "tablewrap" }, h("table", { class: "sumtable" },
     h("thead", {}, h("tr", {}, h("th", { text: "Stage" }), h("th", { class: "num", text: "Number of Shipments" }),
       h("th", { class: "num", text: "Shipment Value" }), h("th", { text: "Report lines" }), h("th", { text: "Source (latest successful Excel)" }))),
-    h("tbody", {}, ...stages.map((st) => h("tr", {}, h("td", { text: st.label }),
+    h("tbody", {}, ...stages.filter((st) => !st.error && st.shipments > 0).map((st) => h("tr", {}, h("td", { text: st.label }),
       h("td", { class: "num", text: st.error ? "—" : String(st.shipments) }),
       h("td", { class: "num", text: st.error ? "—" : st.value === null ? "not in report" : val(st.value) }),
       h("td", { text: st.error ? "—" : String(st.lines) }), h("td", { text: srcText(st) }))))));
-  const ageing = stages.filter((st) => !st.error).map((st) => h("div", { class: "sumblock" }, h("h3", { text: `Ageing - ${st.label}` }),
+  const ageing = stages.filter((st) => !st.error && st.shipments > 0).map((st) => h("div", { class: "sumblock" }, h("h3", { text: `Ageing - ${st.label}` }),
     h("div", { class: "tablewrap" }, h("table", { class: "sumtable" },
       h("thead", {}, h("tr", {}, h("th", { text: "Ageing (days)" }), h("th", { class: "num", text: "Shipments" }),
         st.value !== null ? h("th", { class: "num", text: st.value_label || "Shipment Value" }) : null)),
-      h("tbody", {}, ...st.ageing.map((a) => h("tr", {}, h("td", { text: a.bucket }), h("td", { class: "num", text: String(a.shipments) }),
+      h("tbody", {}, ...st.ageing.filter((a) => a.shipments > 0).map((a) => h("tr", {}, h("td", { text: a.bucket }), h("td", { class: "num", text: String(a.shipments) }),
           st.value !== null ? h("td", { class: "num", text: val(a.value) }) : null)),
         h("tr", { class: "total" }, h("td", { text: "Total" }), h("td", { class: "num", text: String(st.shipments) }),
           st.value !== null ? h("td", { class: "num", text: val(st.value) }) : null)))),
