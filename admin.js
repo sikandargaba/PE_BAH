@@ -145,6 +145,28 @@ function reportCard(rep) {
     for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
     return card;
   }
+  // group table with an "oldest" measure (migration 5500, Receivable against Material Loan): one row per customer with
+  // Outstanding Amount (sum) and Ageing (Days) (max = the oldest open item); KPI tiles = customers, total, oldest
+  const tbl = (rep.summaries || []).find((s) => !s.error && !s.kind && s.measures && s.measures.some((m) => m.op === "max"));
+  if (tbl) {
+    const si = tbl.measures.findIndex((m) => m.op === "sum"), xi = tbl.measures.findIndex((m) => m.op === "max");
+    const card = h("section", { class: "dash-card dash-wide" },
+      h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
+      h("div", { class: "dash-kpis" }, kpiTile("Customers", num(tbl.rows.length)),
+        si >= 0 ? kpiTile(`Total ${tbl.measures[si].label}`, fmtMeasure(tbl.measures[si], tbl.total[si])) : null,
+        kpiTile(`Oldest ${tbl.measures[xi].label}`, num(tbl.total[xi]))),
+      h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: tbl.title }),
+        h("div", { class: "dash-table" }, h("table", {},
+          h("thead", {}, h("tr", {}, h("th", { text: tbl.group_label }),
+            ...tbl.measures.map((m) => h("th", { class: "num", text: m.label })))),
+          h("tbody", {}, ...tbl.rows.map((r) => h("tr", {}, h("td", { text: r.group }),
+            ...tbl.measures.map((m, j) => h("td", { class: "num", text: fmtMeasure(m, r.values[j]) })))),
+            h("tr", { class: "dash-total" }, h("td", {}, h("strong", { text: "Total" })),
+              ...tbl.measures.map((m, j) => h("td", { class: "num" }, h("strong", { text: fmtMeasure(m, tbl.total[j]) })))))))));
+    for (const c of (tbl.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+    for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
+    return card;
+  }
   const sums = (rep.summaries || []).filter((s) => !s.error);
   const head = h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source));
   const card = h("section", { class: "dash-card" }, head);
