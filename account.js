@@ -59,16 +59,33 @@ function renderRegistration(s) {
   const accept = h("input", { type: "checkbox", required: true });
   const err = h("div", { class: "error" });
   const btn = h("button", { class: "primary", text: "Complete registration" });
+  // SAP User ID (04-Dec-2026): asked here too when BAH has none yet - e.g. the BAH password was set with "Forgot your
+  // password?" because the invitation link had expired. Saved before the registration is completed.
+  const sap = sapIdInput();
+  const sapField = h("label", { class: "field", hidden: true }, "SAP User ID", sap,
+    h("span", { class: "hint", text: "Your SAP login ID (not the password). You save the SAP password afterwards under My SAP Credentials." }));
+  let sapConn = null;
+  sap.required = false;
+  optionalRpc("my_sap_credential_status", {}, null).then((rows) => {
+    if (Array.isArray(rows) && rows.length === 1 && !rows[0].sap_user_id) {
+      sapConn = rows[0].connection_id; sapField.hidden = false; sap.required = true;
+    }
+  }).catch(() => {});
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = "";
     if (!name.value.trim()) { err.textContent = "Enter your full name."; return; }
     if (!accept.checked) { err.textContent = "Accept the BAH usage policy to continue."; return; }
+    if (sapConn && !SAP_ID_RULE.test(sap.value.trim())) { err.textContent = "Enter your SAP User ID (letters, digits and . _ @ - only)."; return; }
     btn.disabled = true;
+    if (sapConn) {
+      try { await rpc("set_my_sap_user_id", { p_sap_user_id: sap.value.trim(), p_connection: sapConn }); sapConn = null; }
+      catch (x) { err.textContent = `SAP User ID not saved: ${x.message}`; btn.disabled = false; return; }
+    }
     try { await rpc("complete_my_registration", { p_full_name: name.value.trim(), p_accept_terms: true, p_terms_version: TERMS_VERSION }); await start(); }
     catch (x) { err.textContent = x.message; btn.disabled = false; }
   } },
     h("p", { class: "hint", text: `Signed in as ${s.email}. One step left before you can use BAH.` }),
-    h("label", { class: "field" }, "Full name", name),
+    h("label", { class: "field" }, "Full name", name), sapField,
     h("div", { class: "field" }, h("strong", { text: `BAH usage policy (version ${TERMS_VERSION})` }),
       h("ul", { class: "policy" }, USAGE_POLICY.map((t) => h("li", { text: t })))),
     h("label", { class: "field check" }, accept, " I have read and accept the BAH usage policy."),
@@ -107,7 +124,24 @@ function credentialCard(row) {
     h("dt", { text: "Connection test" }), h("dd", {}, row.test_pending ? badge("pending") : testBadge(result),
       result && row.last_test_at ? ` ${fmt(row.last_test_at)}` : "")));
   if (!haveId) {
-    card.append(h("div", { class: "notice warn", text: "No active SAP user ID is registered for you on this connection. Ask the BAH administrator to register it." }));
+    if (row.sap_user_id) {                         // registered but disabled/invalid: only the administrator can change it
+      card.append(h("div", { class: "notice warn", text: "Your SAP user ID is not active in BAH. Ask the BAH administrator to check it." }));
+      return card;
+    }
+    // No SAP User ID yet (e.g. the BAH password was set with "Forgot your password?", which does not ask for it): the
+    // user enters it here - same database rule as the setup page (own account, never overwrites, never another
+    // user's ID) - and the SAP password form appears right after.
+    const sid = sapIdInput();
+    const saveId = h("button", { class: "primary", text: "Save SAP User ID" });
+    card.append(h("div", { class: "notice warn", text: "Enter your SAP User ID first. Then you can save your SAP password here." }),
+      h("form", { class: "cred", autocomplete: "off", onsubmit: async (e) => {
+        e.preventDefault(); say("hint", "");
+        if (!SAP_ID_RULE.test(sid.value.trim())) { say("error", "Enter your SAP User ID (letters, digits and . _ @ - only)."); return; }
+        saveId.disabled = true;
+        try { await rpc("set_my_sap_user_id", { p_sap_user_id: sid.value.trim(), p_connection: row.connection_id }); await refresh(); }
+        catch (x) { say("error", `SAP User ID not saved: ${x.message}`); saveId.disabled = false; }
+      } }, h("label", { class: "field" }, "SAP User ID", sid, h("span", { class: "hint", text: "Your SAP login ID (not the password), e.g. FIN_SF_01146." })),
+        h("div", { class: "actions" }, saveId)), msg);
     return card;
   }
   if (row.credential_status === "reenter") card.append(h("div", { class: "notice warn", text: "The shared BAH runner received a new key, so your saved password can no longer be used. Enter it again." }));
