@@ -155,15 +155,17 @@ function reportCard(rep) {
       h("div", { class: "dash-kpis" }, kpiTile("Customers", num(tbl.rows.length)),
         si >= 0 ? kpiTile(`Total ${tbl.measures[si].label}`, fmtMeasure(tbl.measures[si], tbl.total[si])) : null,
         kpiTile(`Oldest ${tbl.measures[xi].label}`, num(tbl.total[xi]))),
-      h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: tbl.title }),
-        h("div", { class: "dash-table" }, h("table", {},
-          h("thead", {}, h("tr", {}, h("th", { text: tbl.group_label }),
-            ...tbl.measures.map((m) => h("th", { class: "num", text: m.label })))),
-          h("tbody", {}, ...tbl.rows.map((r) => h("tr", {}, h("td", { text: r.group }),
-            ...tbl.measures.map((m, j) => h("td", { class: "num", text: fmtMeasure(m, r.values[j]) })))),
-            h("tr", { class: "dash-total" }, h("td", {}, h("strong", { text: "Total" })),
-              ...tbl.measures.map((m, j) => h("td", { class: "num" }, h("strong", { text: fmtMeasure(m, tbl.total[j]) })))))))));
-    for (const c of (tbl.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+      // owner 04-Dec-2026: one bar per customer (summed outstanding, highest first), then the ageing summary below
+      h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: tbl.title }), barList(tbl)));
+    const ages = (rep.summaries || []).filter((s) => s !== tbl && !s.error && !s.kind && /ageing|aging/i.test(`${s.group_label} ${s.title}`));
+    for (const sm of ages) {
+      const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum");
+      card.append(h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title.replace(/ summary$/i, " Summary") }),
+        ageingColumns(sm.rows.map((r) => r.group), (b) => { const r = sm.rows.find((x) => x.group === b);
+          return { count: r && ci >= 0 ? r.values[ci] : 0, value: si >= 0 ? (r ? r.values[si] : 0) : null }; },
+          (ci >= 0 ? sm.measures[ci].label : "items").replace(/^No\. of /i, "").toLowerCase())));
+    }
+    for (const c of [tbl, ...ages].flatMap((s) => (s.checks || []).filter((x) => !x.ok))) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
     for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
     return card;
   }
