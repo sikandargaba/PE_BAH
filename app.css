@@ -387,3 +387,4 @@ details.subsection label.field { margin-bottom: var(--s3); }
              border: 1px solid var(--bad-bd); border-radius: 99px; padding: 0 6px; }
 .dash-table th, .dash-table td { padding: 7px 12px; }
 .dash-table tbody tr:hover td { background: var(--surface-2); }
+.dash-cur { margin-left: var(--s2); font-size: var(--fs-xs); color: var(--muted); font-weight: 600; }

@@ -99,7 +99,6 @@ function ageingColumns(buckets, pick, unit = "items") {   // pick(bucket) -> { c
 }
 
 // PO-wise knock-off status (migration 5300): four KPI tiles and the PO table (per PO and document currency)
-const MONEY2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const STATUS_CLASS = { "Complete Knock-off": "ok", "Partial Knock-off": "warn", "Pending / Not Knocked-off": "pend" };
 function poStatusBlock(sm) {
   const c = sm.counts;
@@ -108,11 +107,13 @@ function poStatusBlock(sm) {
     kpiTile("Partial Knock-off", num(c.partial), null, "warn"), kpiTile("Pending / Not Knocked-off", num(c.pending), null, "pend"));
   const table = h("div", { class: "dash-table" }, h("table", {},
     h("thead", {}, h("tr", {}, h("th", { text: "PO No." }), h("th", { class: "num", text: "No. of Transactions" }),
-      h("th", { class: "num", text: "Net Amount in Document Currency" }), h("th", { text: "Knock-off Status" }))),
-    h("tbody", {}, ...sm.rows.map((r) => h("tr", {},
-      h("td", {}, r.po, r.review ? h("span", { class: "dash-flag", text: "Review", title: "This PO appears in more than one document currency (or has no PO / currency) - each currency is shown separately" }) : null),
+      h("th", { text: "Knock-off Status" }))),
+    // sorted by PO No. (then currency); the net amount still decides the status but is not shown (owner 04-Dec-2026)
+    h("tbody", {}, ...[...sm.rows].sort((a, b) => a.po.localeCompare(b.po, undefined, { numeric: true }) || a.currency.localeCompare(b.currency))
+      .map((r) => h("tr", {},
+      h("td", {}, r.po, r.review ? h("span", { class: "dash-cur", text: r.currency }) : null,
+        r.review ? h("span", { class: "dash-flag", text: "Review", title: "This PO appears in more than one document currency (or has no PO / currency) - each currency is shown separately" }) : null),
       h("td", { class: "num", text: num(r.transactions) }),
-      h("td", { class: "num", text: `${r.currency} ${MONEY2.format(r.net)}` }),
       h("td", {}, h("span", { class: `dash-status ${STATUS_CLASS[r.status] || ""}`, text: r.status })))))));
   return h("div", {}, tiles,
     c.multi_currency_pos ? h("div", { class: "notice", text: `${c.multi_currency_pos} PO(s) have transactions in more than one document currency - each currency is classified separately and flagged "Review".` }) : null,
