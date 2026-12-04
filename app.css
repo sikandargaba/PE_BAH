@@ -371,3 +371,19 @@ details.subsection label.field { margin-bottom: var(--s3); }
   .dash-cmp-row { grid-template-columns: 58px repeat(3, minmax(0, 1fr)); gap: var(--s2); }
   .dash-cmp-val span { display: none; }
 }
+
+/* PO-wise knock-off status (04-Dec-2026) */
+.dash-kpi.ok .dash-kpi-value { color: var(--ok); } .dash-kpi.warn .dash-kpi-value { color: var(--warn); }
+.dash-kpi.pend .dash-kpi-value { color: var(--text-2); }
+.dash-table { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r); }
+.dash-table table { font-size: var(--fs-sm); }
+.dash-table thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; }
+.dash-table th.num, .dash-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dash-status { display: inline-block; font-size: var(--fs-xs); font-weight: 600; padding: 2px 8px; border-radius: 99px; white-space: nowrap;
+               background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
+.dash-status.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-bd); }
+.dash-status.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-bd); }
+.dash-flag { margin-left: var(--s2); font-size: 10.5px; font-weight: 650; color: var(--bad); background: var(--bad-bg);
+             border: 1px solid var(--bad-bd); border-radius: 99px; padding: 0 6px; }
+.dash-table th, .dash-table td { padding: 7px 12px; }
+.dash-table tbody tr:hover td { background: var(--surface-2); }

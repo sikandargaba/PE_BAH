@@ -98,8 +98,36 @@ function ageingColumns(buckets, pick, unit = "items") {   // pick(bucket) -> { c
   }));
 }
 
+// PO-wise knock-off status (migration 5300): four KPI tiles and the PO table (per PO and document currency)
+const MONEY2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const STATUS_CLASS = { "Complete Knock-off": "ok", "Partial Knock-off": "warn", "Pending / Not Knocked-off": "pend" };
+function poStatusBlock(sm) {
+  const c = sm.counts;
+  const tiles = h("div", { class: "dash-kpis" },
+    kpiTile("Total POs", num(c.total)), kpiTile("Complete Knock-off", num(c.complete), null, "ok"),
+    kpiTile("Partial Knock-off", num(c.partial), null, "warn"), kpiTile("Pending / Not Knocked-off", num(c.pending), null, "pend"));
+  const table = h("div", { class: "dash-table" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", { text: "PO No." }), h("th", { class: "num", text: "No. of Transactions" }),
+      h("th", { class: "num", text: "Net Amount in Document Currency" }), h("th", { text: "Knock-off Status" }))),
+    h("tbody", {}, ...sm.rows.map((r) => h("tr", {},
+      h("td", {}, r.po, r.review ? h("span", { class: "dash-flag", text: "Review", title: "This PO appears in more than one document currency (or has no PO / currency) - each currency is shown separately" }) : null),
+      h("td", { class: "num", text: num(r.transactions) }),
+      h("td", { class: "num", text: `${r.currency} ${MONEY2.format(r.net)}` }),
+      h("td", {}, h("span", { class: `dash-status ${STATUS_CLASS[r.status] || ""}`, text: r.status })))))));
+  return h("div", {}, tiles,
+    c.multi_currency_pos ? h("div", { class: "notice", text: `${c.multi_currency_pos} PO(s) have transactions in more than one document currency - each currency is classified separately and flagged "Review".` }) : null,
+    h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title }), table));
+}
+
 // one report card: KPI tiles from the first summary's totals, then breakdowns (bars) and ageing (columns)
 function reportCard(rep) {
+  const po = (rep.summaries || []).find((s) => !s.error && s.kind === "po_status");
+  if (po) {
+    const card = h("section", { class: "dash-card dash-wide" },
+      h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)), poStatusBlock(po));
+    for (const c of (po.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+    return card;
+  }
   const sums = (rep.summaries || []).filter((s) => !s.error);
   const head = h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source));
   const card = h("section", { class: "dash-card" }, head);
