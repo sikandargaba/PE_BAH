@@ -118,6 +118,21 @@ function ageingTable(sm, opts = {}) {
     h("tfoot", {}, line("Total", tn, ta, "th"))));
 }
 
+// LC Margin Held (owner 04-Dec-2026): Bank / Category | LC Margin Value (PKR) | No. of Advices + Total. Rows in the
+// order the server sends them (largest first, "Margin Reversal" = negative amounts last); negatives in brackets, zero "—"
+function bankTable(sm) {
+  const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum");
+  const v = (vals, i) => (i >= 0 ? Number(vals[i]) || 0 : 0);
+  const line = (label, vals, tag = "td") => h("tr", {}, h(tag, { text: label }),
+    h(tag, { class: "num", text: v(vals, si) === 0 ? "—" : pkrPlain(v(vals, si)) }),
+    h(tag, { class: "num", text: v(vals, ci) === 0 ? "—" : num(v(vals, ci)) }));
+  return h("div", { class: "dash-table dash-age-table" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", { text: "Bank / Category" }), h("th", { class: "num", text: "LC Margin Value (PKR)" }),
+      h("th", { class: "num", text: "No. of Advices" }))),
+    h("tbody", {}, ...sm.rows.filter((r) => hasData(r.values)).map((r) => line(r.group, r.values))),
+    h("tfoot", {}, line("Total", sm.total, "th"))));
+}
+
 // PO-wise knock-off status (migration 5300): four KPI tiles and the PO table (per PO and document currency)
 const STATUS_CLASS = { "Complete Knock-off": "ok", "Partial Knock-off": "warn", "Pending / Not Knocked-off": "pend" };
 function poStatusBlock(sm) {
@@ -208,6 +223,7 @@ function reportCard(rep) {
         const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum");
         return { count: r ? r.values[ci] : 0, value: si >= 0 ? (r ? r.values[si] : 0) : null }; },
         (sm.measures.find((m) => m.op === "count") || { label: "items" }).label.replace(/^No\. of /i, "").toLowerCase())
+        : /lc margin/i.test(rep.name || "") ? bankTable(sm)      // owner 04-Dec-2026: table, reversals separate
         : barList(sm)));
   }
   for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
