@@ -173,14 +173,15 @@ function reportCard(rep) {
       h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
       h("div", { class: "dash-kpis" }, kpiTile("Customers", num(tbl.rows.length)),
         si >= 0 ? kpiTile(`Total ${tbl.measures[si].label}`, fmtMeasure(tbl.measures[si], tbl.total[si])) : null,
-        kpiTile(`Oldest ${tbl.measures[xi].label}`, num(tbl.total[xi]))),
-      // owner 04-Dec-2026: one bar per customer (summed outstanding, highest first), then the ageing summary below
-      h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: tbl.title }), barList(tbl)));
+        kpiTile(`Oldest ${tbl.measures[xi].label}`, num(tbl.total[xi]))));
+    // owner 04-Dec-2026: one bar per customer (summed outstanding, highest first), then the ageing summary
     const ages = (rep.summaries || []).filter((s) => s !== tbl && !s.error && !s.kind && /ageing|aging/i.test(`${s.group_label} ${s.title}`));
-    for (const sm of ages) {
-      card.append(h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title.replace(/ summary$/i, " Summary") }),
-        ageingTable(sm)));   // owner 04-Dec-2026: table, no chart (Insurance Claim and Material Loan)
-    }
+    const blocks = [h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: tbl.title }), barList(tbl)),
+      ...ages.map((sm) => h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title.replace(/ summary$/i, " Summary") }),
+        ageingTable(sm)))];   // owner 04-Dec-2026: table, no chart (Insurance Claim and Material Loan)
+    // owner 04-Dec-2026: Material Loan shows the bar chart (left) and the ageing table (right) side by side; layout only
+    if (/material loan/i.test(rep.name || "") && ages.length) card.append(h("div", { class: "dash-row" }, ...blocks));
+    else card.append(...blocks);
     for (const c of [tbl, ...ages].flatMap((s) => (s.checks || []).filter((x) => !x.ok))) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
     for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
     return card;
