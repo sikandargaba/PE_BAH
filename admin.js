@@ -132,10 +132,17 @@ function reportCard(rep) {
   // category counts (migration 5400, Clearing Agent Remarks): one KPI tile per category, number of POs each
   const cat = (rep.summaries || []).find((s) => !s.error && s.kind === "category_counts");
   if (cat) {
+    // 04-Dec-2026: a one-figure amount summary next to the categories (Outstanding Account Balance = total Payable of the
+    // Excel, checked against its Total row) is shown first, as the prominent tile
+    const bal = (rep.summaries || []).filter((s) => !s.error && !s.kind && s.rows && s.rows.length <= 1
+      && s.measures.length === 1 && s.measures[0].op === "sum");
     const card = h("section", { class: "dash-card" },
       h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
+      ...bal.map((s) => h("div", { class: "dash-kpis" }, kpiTile(s.measures[0].label, fmtMeasure(s.measures[0], s.total[0]),
+        "Total Down Payment − Total Invoice (net payable)", "hero"))),
       h("div", { class: "dash-kpis dash-kpis-4" }, ...cat.cards.map((c) => kpiTile(c.label, num(c.count), cat.unit, c.count ? "" : "zero"))));
-    for (const c of (cat.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+    for (const s of [cat, ...bal]) for (const c of (s.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+    for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
     return card;
   }
   const sums = (rep.summaries || []).filter((s) => !s.error);

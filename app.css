@@ -390,3 +390,5 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .dash-cur { margin-left: var(--s2); font-size: var(--fs-xs); color: var(--muted); font-weight: 600; }
 .dash-kpis-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dash-kpi.zero .dash-kpi-value { color: var(--faint); }
+.dash-kpi.hero { border-left: 4px solid var(--accent, var(--text)); }
+.dash-kpi.hero .dash-kpi-value { font-size: 30px; }
