@@ -200,7 +200,9 @@ function reportCard(rep) {
     const isAgeing = /ageing|aging/i.test(`${sm.group_label} ${sm.title}`);
     if (sm.rows.length <= 1 && !isAgeing) continue;          // a single total row: the KPI tiles already show it
     card.append(h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title.replace(/ summary$/i, "") }),
-      isAgeing ? ageingColumns(sm.rows.map((r) => r.group), (b) => { const r = sm.rows.find((x) => x.group === b);
+      // owner 04-Dec-2026: Insurance Claim ageing = row-wise slab table, no graph
+      isAgeing && /insurance claim/i.test(rep.name || "") ? ageingTable(sm)
+      : isAgeing ? ageingColumns(sm.rows.map((r) => r.group), (b) => { const r = sm.rows.find((x) => x.group === b);
         const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum");
         return { count: r ? r.values[ci] : 0, value: si >= 0 ? (r ? r.values[si] : 0) : null }; },
         (sm.measures.find((m) => m.op === "count") || { label: "items" }).label.replace(/^No\. of /i, "").toLowerCase())
