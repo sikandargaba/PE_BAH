@@ -112,7 +112,7 @@ function ageingTable(sm) {
     h(tag, { class: "num", text: cell(n, amt) || num(n) }), h(tag, { class: "num", text: cell(n, amt) || pkrPlain(amt) }));
   const tn = rows.reduce((a, x) => a + val(x.r, ci), 0), ta = rows.reduce((a, x) => a + val(x.r, si), 0);
   return h("div", { class: "dash-table dash-age-table" }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", { text: "Ageing Bucket" }), h("th", { class: "num", text: "No. of Items" }), h("th", { class: "num", text: "Amount (PKR)" }))),
+    h("thead", {}, h("tr", {}, h("th", { text: "Ageing Bucket" }), h("th", { class: "num", text: ci >= 0 ? sm.measures[ci].label : "No. of Items" }), h("th", { class: "num", text: "Amount (PKR)" }))),
     h("tbody", {}, ...rows.map((x) => line(x.label, val(x.r, ci), val(x.r, si)))),
     h("tfoot", {}, line("Total", tn, ta, "th"))));
 }
@@ -178,11 +178,8 @@ function reportCard(rep) {
       h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: tbl.title }), barList(tbl)));
     const ages = (rep.summaries || []).filter((s) => s !== tbl && !s.error && !s.kind && /ageing|aging/i.test(`${s.group_label} ${s.title}`));
     for (const sm of ages) {
-      const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum");
       card.append(h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title.replace(/ summary$/i, " Summary") }),
-        /insurance claim/i.test(rep.name) ? ageingTable(sm) : ageingColumns(sm.rows.map((r) => r.group), (b) => { const r = sm.rows.find((x) => x.group === b);
-          return { count: r && ci >= 0 ? r.values[ci] : 0, value: si >= 0 ? (r ? r.values[si] : 0) : null }; },
-          (ci >= 0 ? sm.measures[ci].label : "items").replace(/^No\. of /i, "").toLowerCase())));
+        ageingTable(sm)));   // owner 04-Dec-2026: table, no chart (Insurance Claim and Material Loan)
     }
     for (const c of [tbl, ...ages].flatMap((s) => (s.checks || []).filter((x) => !x.ok))) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
     for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
