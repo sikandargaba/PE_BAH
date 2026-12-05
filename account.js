@@ -24,6 +24,14 @@ const SAP_TEST_TEXT = {
   authorization: "Your SAP user may not use the SAP web GUI - ask the SAP team.",
   error: "The test could not be completed - try again later.",
 };
+// 06-Dec-2026: the PharmEvo web portal (FTTS) card - same sealing, different system; never called "SAP"
+const PORTAL_TEST_TEXT = {
+  ok: "PharmEvo portal sign-in succeeded.",
+  invalid_credentials: "The PharmEvo portal refused the user ID or password - save the correct password and test again.",
+  unavailable: "The PharmEvo portal did not respond as expected - try again later.",
+  network: "The PharmEvo portal was not reachable from the BAH runner - try again later.",
+  error: "The test could not be completed - try again later.",
+};
 const CRED_STATUS = { configured: ["saved", "ok"], not_configured: ["not saved", "warn"], reenter: ["re-enter required", "bad"] };
 const credBadge = (s) => { const [t, c] = CRED_STATUS[s] || [s || "—", ""]; return h("span", { class: `badge ${c}`, text: t }); };
 const testBadge = (r) => (r ? h("span", { class: `badge ${r === "ok" ? "ok" : "bad"}`, text: r === "ok" ? "passed" : "failed" }) : badge("not tested"));
@@ -117,15 +125,16 @@ function credentialCard(row) {
   const say = (cls, text) => { msg.className = cls; msg.textContent = text; };
   const haveId = row.sap_user_id && row.identity_status === "active";
   const result = row.credential_status === "configured" && !row.test_pending ? row.last_test_result : null;   // a test of a usable password only
+  const portal = row.connector === "web_portal", sys = portal ? "Portal" : "SAP", TEXT = portal ? PORTAL_TEST_TEXT : SAP_TEST_TEXT;
   card.append(h("h2", { text: row.connection || "SAP" }), h("dl", { class: "dl" },
-    h("dt", { text: "SAP user ID" }), h("dd", { class: "mono", text: row.sap_user_id || "not registered" }),
-    h("dt", { text: "SAP password" }), h("dd", {}, credBadge(row.credential_status)),
+    h("dt", { text: `${sys} user ID` }), h("dd", { class: "mono", text: row.sap_user_id || "not registered" }),
+    h("dt", { text: `${sys} password` }), h("dd", {}, credBadge(row.credential_status)),
     h("dt", { text: "Last saved" }), h("dd", { text: fmt(row.updated_at) }),
     h("dt", { text: "Connection test" }), h("dd", {}, row.test_pending ? badge("pending") : testBadge(result),
       result && row.last_test_at ? ` ${fmt(row.last_test_at)}` : "")));
   if (!haveId) {
     if (row.sap_user_id) {                         // registered but disabled/invalid: only the administrator can change it
-      card.append(h("div", { class: "notice warn", text: "Your SAP user ID is not active in BAH. Ask the BAH administrator to check it." }));
+      card.append(h("div", { class: "notice warn", text: `Your ${sys} user ID is not active in BAH. Ask the BAH administrator to check it.` }));
       return card;
     }
     // No SAP User ID yet (e.g. the BAH password was set with "Forgot your password?", which does not ask for it): the
@@ -145,8 +154,8 @@ function credentialCard(row) {
     return card;
   }
   if (row.credential_status === "reenter") card.append(h("div", { class: "notice warn", text: "The shared BAH runner received a new key, so your saved password can no longer be used. Enter it again." }));
-  if (result && result !== "ok") card.append(h("div", { class: "notice warn", text: SAP_TEST_TEXT[result] || SAP_TEST_TEXT.error }));
-  if (result === "ok") card.append(h("div", { class: "hint ok-text", text: SAP_TEST_TEXT.ok }));
+  if (result && result !== "ok") card.append(h("div", { class: "notice warn", text: TEXT[result] || TEXT.error }));
+  if (result === "ok") card.append(h("div", { class: "hint ok-text", text: TEXT.ok }));
 
   // password form (shown on demand once a password is saved)
   const pw1 = h("input", { type: "password", autocomplete: "new-password", maxlength: "200", spellcheck: "false", required: true });
@@ -155,7 +164,7 @@ function credentialCard(row) {
   const clear = () => { pw1.value = ""; pw2.value = ""; };
   const form = h("form", { class: "cred", autocomplete: "off", hidden: row.credential_status === "configured", onsubmit: async (e) => {
     e.preventDefault(); say("hint", "");
-    if (!pw1.value) { say("error", "Enter your SAP password."); return; }
+    if (!pw1.value) { say("error", `Enter your ${sys} password.`); return; }
     if (pw1.value !== pw2.value) { clear(); say("error", "The two passwords differ - type them again."); return; }
     save.disabled = true; say("hint", "Encrypting in your browser…");
     try {
@@ -169,15 +178,15 @@ function credentialCard(row) {
     } catch (x) { say("error", `Not saved: ${x.message}`); }
     finally { clear(); save.disabled = false; }
   } },
-    h("label", { class: "field" }, `SAP password for ${row.sap_user_id}`, pw1),
-    h("label", { class: "field" }, "Repeat the SAP password", pw2),
+    h("label", { class: "field" }, `${sys} password for ${row.sap_user_id}`, pw1),
+    h("label", { class: "field" }, `Repeat the ${sys} password`, pw2),
     h("div", { class: "actions" }, save, row.credential_status === "configured"
       ? h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => { clear(); form.hidden = true; } }) : null));
 
   const actions = h("div", { class: "actions" });
   if (row.credential_status === "configured") {
     actions.append(
-      h("button", { type: "button", class: "primary", text: "Test SAP connection", disabled: !!row.test_pending, onclick: async (e) => {
+      h("button", { type: "button", class: "primary", text: `Test ${sys} connection`, disabled: !!row.test_pending, onclick: async (e) => {
         e.target.disabled = true; say("hint", "Requesting a test…");
         try { await rpc("request_my_sap_test", { p_connection: row.connection_id }); await refresh(); }
         catch (x) { say("error", x.message); e.target.disabled = false; }
@@ -186,14 +195,15 @@ function credentialCard(row) {
   }
   if (row.credential_status !== "not_configured") {
     actions.append(h("button", { type: "button", class: "secondary danger", text: "Remove", onclick: async (e) => {
-      if (!confirm(`Remove your saved SAP password for ${row.connection || "SAP"}?\n\nBAH can then no longer run SAP reports for you until you save it again.`)) return;
+      if (!confirm(`Remove your saved ${sys} password for ${row.connection || "SAP"}?\n\nBAH can then no longer run ${portal ? "portal" : "SAP"} reports for you until you save it again.`)) return;
       e.target.disabled = true;
       try { await rpc("remove_my_sap_credential", { p_connection: row.connection_id }); await refresh(); }
       catch (x) { say("error", x.message); e.target.disabled = false; }
     } }));
   }
   if (row.test_pending) {
-    say("hint", "Testing: the shared BAH runner signs in to SAP with your user and signs out again (nothing is changed in SAP)…");
+    say("hint", portal ? "Testing: the shared BAH runner signs in to the PharmEvo portal with your user and signs out again (no report is opened)…"
+                      : "Testing: the shared BAH runner signs in to SAP with your user and signs out again (nothing is changed in SAP)…");
     setTimeout(() => { if (card.isConnected) refresh(); }, 5000);
   }
   card.append(actions, form, msg);

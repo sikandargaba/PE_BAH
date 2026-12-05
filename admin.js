@@ -587,7 +587,7 @@ function employeePicker({ load, onLoaded, onChange }) {
 }
 
 async function editTask(id) {
-  const conn = (await api("/app_connections?select=id,code,display_name&status=eq.active"))[0];
+  const conn = (await api("/app_connections?select=id,code,display_name&status=eq.active&connector=eq.sap_fiori"))[0];
   if (!conn) { alert("No active SAP connection configured."); return; }
   let t = { name: "", description: "", execution_target: "live_sap", execution_mode: "manual_only", status: "active" };
   let cfg = null;                                   // the task's OWN saved copy of the report configuration

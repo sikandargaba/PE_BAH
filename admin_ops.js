@@ -531,7 +531,7 @@ async function editDynamicReport(id) {
 
 // ---- dynamic report TASK editor (Tasks tab): which dynamic report, its schedule, assignees and e-mail
 async function editDynamicTask(id) {
-  const conn = (await api("/app_connections?select=id,code,display_name&status=eq.active"))[0];
+  const conn = (await api("/app_connections?select=id,code,display_name&status=eq.active&connector=eq.sap_fiori"))[0];
   if (!conn) { alert("No active SAP connection configured."); return; }
   let t = { name: "", description: "", execution_target: "live_sap", execution_mode: "scheduled_and_manual", status: "active",
             dynamic_report_id: null, dynamic_report_version: null };
@@ -700,7 +700,7 @@ async function adminMonthEnd() {
 }
 
 async function editPackTask(id) {
-  const conn = (await api("/app_connections?select=id,code,display_name&status=eq.active"))[0];
+  const conn = (await api("/app_connections?select=id,code,display_name&status=eq.active&connector=eq.sap_fiori"))[0];
   if (!conn) { alert("No active SAP connection configured."); return; }
   let t = { name: "", description: "", execution_target: "live_sap", execution_mode: "scheduled_and_manual", status: "active" };
   let cfg = packBlankConfig();
