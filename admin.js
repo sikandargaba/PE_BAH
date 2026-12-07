@@ -407,21 +407,33 @@ function viewersSection(taskId) {
 // Dashboard refresh) and the dashboard uses its latest successful Excel file. Stored apart from the task
 // (bah.dashboard_tasks, via bah.admin_set_task_dashboard): schedule, assignees, recipients and e-mail are untouched.
 // Not loaded (e.g. before the migration) -> saving leaves it unchanged.
-function dashboardSection(taskId) {
-  const s = sel("no", [["no", "No"], ["yes", "Yes"]]);
+// "Report delivery" (migration 5700) replaces the Yes/No: Dashboard Only (dashboard on, report e-mail off; the e-mail
+// settings are frozen but kept unchanged), Email Only (dashboard off) or Dashboard + Email. The mode is stored as
+// email.delivery_mode; a task without it is shown from its dashboard flag (No -> Email Only, Yes -> Dashboard + Email).
+const DELIVERY_MODES = [["email_only", "Email Only"], ["dashboard_only", "Dashboard Only"], ["dashboard_email", "Dashboard + Email"]];
+function dashboardSection(taskId, savedMode, onMode) {
+  const s = sel("email_only", DELIVERY_MODES);
   let loaded = null;
   s.disabled = true;
+  s.addEventListener("change", () => onMode(s.value));
   (taskId ? api(`/dashboard_tasks?select=enabled&task_id=eq.${taskId}`) : Promise.resolve([]))
-    .then((r) => { loaded = !!(r[0] && r[0].enabled); s.value = loaded ? "yes" : "no"; s.disabled = false; })
+    .then((r) => {
+      loaded = !!(r[0] && r[0].enabled);
+      s.value = !loaded ? "email_only" : savedMode === "dashboard_only" ? "dashboard_only" : "dashboard_email";
+      s.disabled = false; onMode(s.value);
+    })
     .catch(() => { s.title = "The dashboard is not available yet"; });
   const el = h("section", { class: "card form-card" }, h("h2", { text: "Dashboard" }),
-    h("div", { class: "grid-2" }, field("Assign to Dashboard", s,
-      "Yes: refreshed automatically every night with the administrator's SAP user (Settings > Dashboard refresh), without e-mail. " +
-      "The dashboard always uses the latest successful Excel file of this report, whoever ran it."), h("div", {})));
+    h("div", { class: "grid-2" }, field("Report delivery", s,
+      "Dashboard: refreshed automatically every night with the administrator's SAP user (Settings > Dashboard refresh), without e-mail; " +
+      "the dashboard always uses the latest successful Excel file of this report, whoever ran it. " +
+      "Dashboard Only: no report e-mail is sent; the e-mail settings below are kept and apply again when e-mail is selected."), h("div", {})));
   return { el,
+    loaded: () => loaded !== null,
+    mode: () => (loaded === null ? null : s.value),
     async save(tid) {
       if (loaded === null) return;
-      const want = s.value === "yes";
+      const want = s.value !== "email_only";
       if (want !== loaded) await api("/rpc/admin_set_task_dashboard", { method: "POST", body: JSON.stringify({ p_task: tid, p_enabled: want }) });
     } };
 }
@@ -676,17 +688,22 @@ async function editTask(id) {
   });
   syncCount();
   const viewers = viewersSection(id);
-  const dash = dashboardSection(id);
+  const dash = dashboardSection(id, em.delivery_mode, () => syncEmail());
 
   // ---- e-mail on/off makes the dependent sections visibly inactive
   const emailBody = h("div", { class: "section-body" });
   const notifyBody = h("div", { class: "section-body" });
   const notifyHint = h("p", { class: "hint" });
+  // Report delivery "Dashboard Only" freezes every e-mail field (inert: values stay exactly as saved, nothing is cleared).
   const syncEmail = () => {
-    emailBody.classList.toggle("muted-section", !f.eon.checked);
-    notifyBody.classList.toggle("muted-section", !f.eon.checked);
-    notifyHint.textContent = f.eon.checked ? "E-mails go to the recipients above when a run finishes with the selected outcome."
-                                           : "E-mail is switched off for this task: no notification is sent whatever is ticked here.";
+    const dashOnly = dash.mode() === "dashboard_only";
+    const off = dashOnly || !f.eon.checked;
+    emailBody.classList.toggle("muted-section", off);
+    notifyBody.classList.toggle("muted-section", off);
+    emailBody.inert = dashOnly; notifyBody.inert = dashOnly; f.eon.disabled = dashOnly;
+    notifyHint.textContent = dashOnly ? "Report delivery is Dashboard Only: no e-mail is sent. These settings are kept and apply again when e-mail is selected."
+                                      : f.eon.checked ? "E-mails go to the recipients above when a run finishes with the selected outcome."
+                                      : "E-mail is switched off for this task: no notification is sent whatever is ticked here.";
   };
   f.eon.addEventListener("change", syncEmail);
 
@@ -709,7 +726,8 @@ async function editTask(id) {
     try {
       const to = rTo.values(), cc = rCc.values();
       if (rTo.pendingInvalid() || rCc.pendingInvalid()) throw new Error("Correct or remove the invalid e-mail addresses first.");
-      if (f.eon.checked && !to.length) throw new Error("E-mail is enabled - add at least one 'To' recipient.");
+      const mode = dash.mode() || em.delivery_mode || null;   // not loaded -> the saved mode is kept
+      if (f.eon.checked && !to.length && mode !== "dashboard_only") throw new Error("E-mail is enabled - add at least one 'To' recipient.");
       const config = currentConfig();
       if (!config) throw new Error("Choose a report name.");
       if (f.freq.value === "fortnightly" && !f.anchor.value) throw new Error("Every 14 days needs a first run date.");
@@ -725,7 +743,7 @@ async function editTask(id) {
       // same e-mail record as before (arrays of addresses + the existing fields), so delivery is unchanged
       const email = { ...withoutBcc(em), enabled: f.eon.checked, to, cc, subject: f.esub.value.trim(), body: f.ebody.value, failure_subject: f.fsub.value.trim(),
                       failure_body: f.fbody.value, notify_success: f.nsucc.checked, notify_failure: f.nfail.checked,
-                      delivery_format: f.efmt.value, format_version: 2 };
+                      delivery_format: f.efmt.value, format_version: 2, ...(mode ? { delivery_mode: mode } : {}) };
       await upsert("task_configs", { task_id: tid, config, email }, "task_id");
       if (f.freq.value) {
         const s = { task_id: tid, frequency: f.freq.value, run_time: f.time.value || "08:00", status: "active",
