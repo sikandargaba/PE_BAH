@@ -1017,10 +1017,11 @@ function schedulerCard(st) {
               ["", toggleTask]], (st.tasks || []).filter((t) => visibleTask(t.task_id)), "No live report with a schedule."));
 }
 
-// ------------------------------------------------------------------ dashboard refresh (migration 4600)
+// ------------------------------------------------------------------ dashboard refresh (migrations 4600, 5800)
 // Status from bah.admin_dashboard_status (null before the migration: the card is not shown). Every report set to
-// "Assign to Dashboard = Yes" is refreshed daily from the start time, one report per 15-minute slot, as an Excel-only
-// run (no e-mail) with the chosen administrator's SAP user; never two at once. Independent of task schedules.
+// "Assign to Dashboard = Yes" is refreshed daily from the start time, one after another: the next report starts as
+// soon as the previous one has finished (migration 5800, no 15-minute slots), as an Excel-only run (no e-mail) with
+// the chosen administrator's SAP user; never two at once; failed reports are retried. Independent of task schedules.
 const DASH_RUN_TYPE = { dashboard_refresh: "dashboard refresh", run_now: "Run Now", scheduled: "scheduled run",
   excel_only: "Excel only", view_only_excel: "view-only Excel", local_bah: "local BAH run" };
 function dashboardCard(st) {
@@ -1042,6 +1043,22 @@ function dashboardCard(st) {
   };
   const ready = c.executor_ready || [];
   const reports = st.reports || [];
+  const cy = st.cycle || {};
+  const retries = c.retry_max_attempts || 3, backoff = c.retry_backoff_minutes || 15;
+  const TODAY = { pending: "waiting", running: "running", succeeded: "succeeded", retry_wait: "retry pending",
+                  retry_due: "retry pending", failed: "failed" };
+  const today = (r) => { const x = r.today; if (!x) return "—";
+    const st2 = TODAY[x.state] || x.state;
+    const b = h("span", { class: `badge ${x.state === "succeeded" ? "ok" : x.state === "failed" ? "bad" :
+                                          x.state === "running" ? "info" : x.state === "pending" ? "" : "warn"}`, text: st2 });
+    const notes = [x.attempts ? `attempt ${x.attempts} of ${retries}` : null,
+                   x.next_retry_at ? `next try ${fmt(x.next_retry_at)}` : null,
+                   x.state === "failed" ? "no more tries today; tried again in the next cycle" : null].filter(Boolean).join(" · ");
+    return h("div", {}, b, notes ? h("div", { class: "muted", text: notes }) : null,
+             x.reason && x.state !== "succeeded" ? h("div", { class: "muted", text: x.reason }) : null); };
+  const cycleText = cy.status === "complete" ? `complete (${cy.succeeded}/${cy.task_count} reports, finished ${fmt(cy.completed_at)})`
+    : cy.status === "running" ? `in progress (${cy.succeeded || 0}/${cy.task_count} reports succeeded)`
+    : cy.status === "incomplete" ? `closed incomplete (${cy.succeeded || 0}/${cy.task_count} reports succeeded)` : "not started yet";
   const last = (r) => { const x = r.last_refresh; if (!x) return "—";
     const status = x.outcome === "skipped" ? "skipped" : x.status || "queued";
     return h("div", {}, `${x.cycle_date} `, badge(status), x.reason ? h("div", { class: "muted", text: x.reason }) : null); };
@@ -1051,12 +1068,16 @@ function dashboardCard(st) {
             `${s.row_count != null ? ` · ${s.row_count} rows` : ""}` })); };
   return h("div", { class: "card" }, h("h2", { text: "Dashboard refresh" }),
     h("p", {}, "Automatic dashboard refresh is ", badge(on ? "on" : "off"),
-      on ? `. Daily from ${c.start_time} PKT with ${c.executor_name || "?"}'s SAP user, one report every ${c.slot_minutes} minutes.`
+      on ? `. Daily from ${c.start_time} PKT with ${c.executor_name || "?"}'s SAP user, one report after another.`
          : ". While off, no dashboard refresh runs; reports and their schedules are not affected either way."),
-    h("p", { class: "hint", text: "Reports set to \"Assign to Dashboard = Yes\" (in each task) are refreshed in the order below, each in its own " +
-      "15-minute slot, as Excel-only runs: no e-mail, schedules and recipients unchanged. A refresh starts only when the previous one has " +
-      "finished (never two at once). The dashboard always uses the latest successful Excel file of each report - the night refresh, " +
-      "or a newer Run Now / Excel only by anyone during the day. Failed runs never replace it." }),
+    on ? h("p", {}, `Today's cycle (${cy.cycle_date || "—"}): ${cycleText}.`) : null,
+    h("p", { class: "hint", text: "Reports set to \"Assign to Dashboard = Yes\" (in each task) are refreshed in the order below, one at a time, " +
+      "as Excel-only runs: no e-mail, schedules, recipients and report delivery settings unchanged. The first report starts at the start " +
+      "time; as soon as one finishes, the next starts (never two at once). A failed report is retried after the others " +
+      `(up to ${retries} attempts a day, ${backoff} min after the 1st failure, ${backoff * 2} min after the 2nd); a refresh no runner picks up ` +
+      "within 60 minutes counts as a failed attempt. The cycle is complete when every report has succeeded; it ends at the next start time. " +
+      "The dashboard always uses the latest successful Excel file of each report - the night refresh, or a newer Run Now / Excel only " +
+      "by anyone during the day. Failed runs never replace it." }),
     on && ready.length ? h("div", { class: "notice", text: `The administrator's SAP user is not ready: ${ready.join("; ")}` }) : null,
     h("div", { class: "grid-3" }, field("Start time (Pakistan time)", time, "Quarter hours only, e.g. 00:00."),
       field("Run with the SAP user of", who, "An administrator whose SAP password is saved for the shared runner."), h("div", {})),
@@ -1069,7 +1090,7 @@ function dashboardCard(st) {
         saveCfg(!on, e); } })),
     h("p", { class: "hint", text: `Refresh last checked: ${st.state && st.state.last_tick_at ? fmt(st.state.last_tick_at) : "never"}.` }),
     ...table([["#", (r) => String(r.position)], ["Report", (r) => h("strong", { text: r.name })],
-              ["Slot (PKT)", (r) => r.slot], ["Last refresh", last], ["Dashboard source (latest successful Excel)", source]],
+              ["Today", today], ["Last refresh", last], ["Dashboard source (latest successful Excel)", source]],
              reports, "No report is assigned to the dashboard yet (Tasks > Edit > Assign to Dashboard)."));
 }
 
