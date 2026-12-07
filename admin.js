@@ -141,13 +141,16 @@ function poStatusBlock(sm) {
     kpiTile("Total POs", num(c.total)), kpiTile("Complete Knock-off", num(c.complete), null, "ok"),
     kpiTile("Partial Knock-off", num(c.partial), null, "warn"), kpiTile("Pending / Not Knocked-off", num(c.pending), null, "pend"));
   const table = h("div", { class: "dash-table" }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", { text: "PO No." }), h("th", { class: "num", text: "No. of Transactions" }),
+    // 08-Dec-2026: Supplier (vendor code) and Vendor Name per PO row
+    h("thead", {}, h("tr", {}, h("th", { text: "PO No." }), h("th", { text: "Supplier" }), h("th", { text: "Vendor Name" }),
+      h("th", { class: "num", text: "No. of Transactions" }),
       h("th", { text: "Knock-off Status" }))),
     // sorted by PO No. (then currency); the net amount still decides the status but is not shown (owner 04-Dec-2026)
     h("tbody", {}, ...[...sm.rows].sort((a, b) => a.po.localeCompare(b.po, undefined, { numeric: true }) || a.currency.localeCompare(b.currency))
       .map((r) => h("tr", {},
       h("td", {}, r.po, r.review ? h("span", { class: "dash-cur", text: r.currency }) : null,
         r.review ? h("span", { class: "dash-flag", text: "Review", title: "This PO appears in more than one document currency (or has no PO / currency) - each currency is shown separately" }) : null),
+      h("td", { text: r.supplier || "" }), h("td", { text: r.vendor_name || "" }),
       h("td", { class: "num", text: num(r.transactions) }),
       h("td", {}, h("span", { class: `dash-status ${STATUS_CLASS[r.status] || ""}`, text: r.status })))))));
   return h("div", {}, tiles,
