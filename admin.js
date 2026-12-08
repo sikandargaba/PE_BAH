@@ -445,6 +445,7 @@ function dashboardSection(taskId, savedMode, onMode) {
 // Multi-address input with removable chips. Accepts Enter, the Add button, and pasted lists separated by
 // commas, semicolons, spaces or new lines. Values are stored as the same lower-case address arrays as before.
 function emailChips(initial, placeholder) {
+  emailChips.cache = null; emailChips.suggestOff = false;   // fresh suggestions for every editor opened
   const values = [];
   const chips = h("div", { class: "chips" });
   const msg = h("div", { class: "chip-msg" });
@@ -465,12 +466,50 @@ function emailChips(initial, placeholder) {
     input.value = bad.join(", ");
     return !bad.length;
   };
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "," || e.key === ";") { e.preventDefault(); add(input.value); } });
+  // 08-Dec-2026: suggestions from addresses saved on earlier tasks (bah.suggest_recipients, migration 6000). Only users who
+  // can edit a task get them; for anyone else (or before the migration) the call fails once and suggestions stay off.
+  const sug = h("ul", { class: "chip-sug", role: "listbox", hidden: true });
+  let items = [], active = -1, seq = 0, timer = null;
+  const token = () => { const m = input.value.match(/[^,;\s]*$/); return m ? m[0] : ""; };
+  const closeSug = () => { sug.hidden = true; sug.replaceChildren(); items = []; active = -1; input.setAttribute("aria-expanded", "false"); };
+  const mark = () => [...sug.children].forEach((li, i) => { li.classList.toggle("on", i === active); li.setAttribute("aria-selected", i === active ? "true" : "false"); });
+  const pick = (a) => { const v = input.value, tk = token(); input.value = v.slice(0, v.length - tk.length) + a; closeSug(); add(input.value); input.focus(); };
+  const showSug = (list) => {
+    items = list.filter((a) => !values.includes(a)); active = items.length ? 0 : -1;
+    if (!items.length) { closeSug(); return; }
+    const q = token().toLowerCase();
+    sug.replaceChildren(...items.map((a) => { const i = a.indexOf(q);
+      return h("li", { role: "option", onmousedown: (e) => { e.preventDefault(); pick(a); } },   // mousedown: before the input's blur
+        i < 0 || !q ? a : [a.slice(0, i), h("b", { text: a.slice(i, i + q.length) }), a.slice(i + q.length)]); }));
+    sug.hidden = false; input.setAttribute("aria-expanded", "true"); mark();
+  };
+  const lookup = () => {
+    clearTimeout(timer);
+    const q = token().trim().toLowerCase();
+    if (!q || emailChips.suggestOff) { closeSug(); return; }
+    const n = ++seq, cache = emailChips.cache || (emailChips.cache = new Map());
+    if (cache.has(q)) { showSug(cache.get(q)); return; }
+    timer = setTimeout(async () => {
+      try { const r = await api("/rpc/suggest_recipients", { method: "POST", body: JSON.stringify({ p_query: q, p_limit: 8 }) });
+            const list = (r || []).map((x) => (typeof x === "string" ? x : x.suggest_recipients)).filter(Boolean);
+            cache.set(q, list); if (n === seq && token().trim().toLowerCase() === q) showSug(list); }
+      catch (_) { emailChips.suggestOff = true; closeSug(); }
+    }, 150);
+  };
+  input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false");
+  input.addEventListener("input", lookup);
+  input.addEventListener("keydown", (e) => {
+    if (sug.hidden || !items.length) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); active = (active + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length; mark(); }
+    else if ((e.key === "Enter" || e.key === "Tab") && active >= 0) { e.preventDefault(); e.stopImmediatePropagation(); pick(items[active]); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSug(); }
+  });
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "," || e.key === ";") { e.preventDefault(); add(input.value); closeSug(); } });
   input.addEventListener("paste", (e) => { const t = (e.clipboardData || window.clipboardData).getData("text"); if (/[,;\s]/.test(t.trim())) { e.preventDefault(); add(t); } });
-  input.addEventListener("blur", () => { if (input.value.trim()) add(input.value); });
+  input.addEventListener("blur", () => { closeSug(); if (input.value.trim()) add(input.value); });
   (initial || []).forEach((a) => add(a));                   // old records: arrays (or comma lists) stay editable
   msg.textContent = "";
-  return { el: h("div", { class: "chip-input" }, h("div", { class: "chip-row" }, chips, input,
+  return { el: h("div", { class: "chip-input" }, h("div", { class: "chip-row" }, chips, h("div", { class: "chip-sug-wrap" }, input, sug),
                    h("button", { type: "button", class: "small secondary", text: "Add", onclick: () => add(input.value) })), msg),
            values: () => { if (input.value.trim()) add(input.value); return values.slice(); }, pendingInvalid: () => !!input.value.trim() };
 }
