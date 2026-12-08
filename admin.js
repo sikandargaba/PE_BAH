@@ -38,7 +38,8 @@ const DASH_ORDER = ["766b5bb4-cb8c-4092-ad7b-543bfcbfa0f5",   // Bank Advices or
                     "section",                                  // Foreign Vendor Shipment Monitoring
                     "388ed79b-4d0a-4371-8cc4-b117f698fe1d",   // Resigned Employees' Assets
                     "c16ced2c-b891-40d7-9ebc-4f3ca57b9ad1",   // Clearing Agent - Advance vs. Invoice
-                    "23680fb5-2a0f-4f4b-a5b8-fb00b073a1a0"];  // Pending Knock-off - Imported Foreign Vendors
+                    "23680fb5-2a0f-4f4b-a5b8-fb00b073a1a0",   // Pending Knock-off - Imported Foreign Vendors
+                    "materials"];                               // BOM & Master Data Differences (ZMMBR, 09-Dec-2026)
 const dashRank = (id) => { const i = DASH_ORDER.indexOf(id); return i < 0 ? 99 : i; };
 const srcStamp = (s) => s && s.generated_at ? new Date(s.generated_at).toLocaleString("en-GB",
   { timeZone: "Asia/Karachi", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
@@ -266,6 +267,53 @@ function shipmentSection(sec) {
   return card;
 }
 
+// ZMMBR material section (migration 6400, owner 09-Dec-2026): the three material-difference reports in ONE card - per
+// report the materials listed (its latest successful Excel), the consolidated DISTINCT materials, and the materials per
+// category (first two digits of the Material No.). The Excel files stay separate (owner 09-Dec-2026): each report keeps
+// its own "View source Excel"; there is no combined workbook.
+function materialSection(sec) {
+  const stages = sec.stages || [];
+  const head = h("div", { class: "dash-card-head" }, h("h3", { text: sec.title }),
+    h("div", { class: "dash-src", text: "Latest successful Excel of each report" }));
+  const card = h("section", { class: "dash-card dash-wide" }, head);
+  if (sec.error) { card.append(h("div", { class: "dash-note", text: sec.error })); return card; }
+  const c = sec.consolidated || { materials: 0, counts: [], other: 0, other_prefixes: [], in_several_reports: 0, reports_with_data: 0, reports_total: stages.length };
+  card.append(h("div", { class: "dash-stages" }, ...stages.map((st, i) => h("div", { class: `dash-stage s${i + 1}` },
+    h("div", { class: "dash-stage-name", text: st.label, title: st.report || "" }),
+    st.error ? h("div", {}, h("div", { class: "dash-kpi-value", text: "—" }), h("div", { class: "dash-kpi-sub", text: st.error })) : h("div", {},
+      h("div", { class: "dash-kpi-value", text: num(st.materials) }),
+      h("div", { class: "dash-kpi-sub", text: st.lines !== st.materials
+        ? `materials with a difference · ${num(st.lines)} report lines` : "materials with a difference" })),
+    sourceLine(st.task_id, st.source)))));
+  card.append(h("div", { class: "dash-kpis" },
+    kpiTile("Total materials (consolidated)", num(c.materials),
+      c.in_several_reports ? `${num(c.in_several_reports)} listed in more than one report, counted once` : "each material counted once", "hero"),
+    ...(sec.categories || []).map((label, k) => kpiTile(label, num(c.counts[k]), null, c.counts[k] ? "" : "zero")),
+    c.other ? kpiTile(sec.other_label || "Other", num(c.other), `prefix ${c.other_prefixes.join(", ")}`) : null));
+  // materials per category: one column per report + consolidated (distinct); a report without data shows "—"
+  const cell = (st, k) => st.error ? "—" : (k === "other" ? st.other : k === "total" ? st.materials : st.counts[k]) || "—";
+  const fmt = (v) => typeof v === "number" ? num(v) : v;
+  const line = (label, prefix, k, cons, tag = "td") => h("tr", {}, h(tag, { text: label }), h(tag, { class: "dash-cur", text: prefix }),
+    ...stages.map((st) => h(tag, { class: "num", text: fmt(cell(st, k)) })), h(tag, { class: "num", text: cons ? num(cons) : "—" }));
+  const prefixes = (sec.prefixes || []);
+  const rows = (sec.categories || []).map((label, k) => line(label, prefixes[k] || "", k, c.counts[k]));
+  if (c.other) rows.push(line(sec.other_label || "Other", c.other_prefixes.join(", "), "other", c.other));
+  card.append(h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: "Materials by category" }),
+    h("div", { class: "dash-table dash-age-table dash-mat-table" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", { text: "Category" }), h("th", { text: "Prefix" }),
+        ...stages.map((st) => h("th", { class: "num", text: st.label })), h("th", { class: "num", text: "Consolidated" }))),
+      h("tbody", {}, ...rows),
+      h("tfoot", {}, line("Total materials", "", "total", c.materials, "th"))))));
+  if (c.reports_with_data < c.reports_total) {
+    card.append(h("div", { class: "notice", text: `The consolidated figures cover ${c.reports_with_data} of ${c.reports_total} reports - the others have no successful Excel file yet.` }));
+  }
+  card.append(h("div", { class: "dash-foot", text: "Counted by distinct Material No.: a material with several component lines counts once per report, and a material listed by more than one report counts once in Consolidated. Category = first two digits of the Material No.; other prefixes are shown as Other." }));
+  for (const ch of [...(sec.checks || []), ...stages.flatMap((st) => st.checks || [])].filter((x) => !x.ok)) {
+    card.append(h("div", { class: "notice", text: `Check failed: ${ch.detail}` }));
+  }
+  return card;
+}
+
 function reportSummaries() {
   const box = h("div", { class: "dash" }, h("div", { class: "dash-loading", text: "Loading the latest figures…" }));
   (async () => {
@@ -275,7 +323,9 @@ function reportSummaries() {
       if (r.status === 404) { box.replaceChildren(); return; }
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error("The dashboard figures are not available.");
-      const items = [...(j.sections || []).map((s) => ({ rank: dashRank("section"), name: s.title, el: shipmentSection(s) })),
+      const items = [...(j.sections || []).map((s) => s.kind === "material_categories"
+                        ? { rank: dashRank("materials"), name: s.title, el: materialSection(s) }
+                        : { rank: dashRank("section"), name: s.title, el: shipmentSection(s) }),
                      ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.task_id), name: rep.name, el: reportCard(rep) }))]
         .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
       box.replaceChildren(...(items.length ? [h("div", { class: "dash-grid" }, ...items.map((x) => x.el))] : []));

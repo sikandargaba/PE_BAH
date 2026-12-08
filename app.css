@@ -405,3 +405,7 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .dash-kpi.zero .dash-kpi-value { color: var(--faint); }
 .dash-kpi.hero { border-left: 4px solid var(--accent, var(--text)); }
 .dash-kpi.hero .dash-kpi-value { font-size: 30px; }
+
+/* ZMMBR material section (09-Dec-2026): category table one column per report + Consolidated */
+.dash-mat-table { max-width: none; }
+.dash-mat-table td.dash-cur, .dash-mat-table th.dash-cur { margin-left: 0; }
