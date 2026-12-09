@@ -37,6 +37,7 @@ const DASH_ORDER = ["766b5bb4-cb8c-4092-ad7b-543bfcbfa0f5",   // Bank Advices or
                     "65f389ee-495b-4f34-9691-a99daa5725e5",   // LC Margin Held
                     "section",                                  // Foreign Vendor Shipment Monitoring
                     "388ed79b-4d0a-4371-8cc4-b117f698fe1d",   // Resigned Employees' Assets
+                    "b5b9febc-31d2-4f9b-b160-70d4081e1d02",   // Resigned Employees' Assets Without Serial No (09-Dec-2026)
                     "c16ced2c-b891-40d7-9ebc-4f3ca57b9ad1",   // Clearing Agent - Advance vs. Invoice
                     "23680fb5-2a0f-4f4b-a5b8-fb00b073a1a0",   // Pending Knock-off - Imported Foreign Vendors
                     "materials"];                               // BOM & Master Data Differences (ZMMBR, 09-Dec-2026)
