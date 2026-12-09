@@ -278,12 +278,12 @@ function materialSection(sec) {
   const card = h("section", { class: "dash-card dash-wide" }, head);
   if (sec.error) { card.append(h("div", { class: "dash-note", text: sec.error })); return card; }
   const c = sec.consolidated || { materials: 0, counts: [], other: 0, other_prefixes: [], in_several_reports: 0, reports_with_data: 0, reports_total: stages.length };
-  card.append(h("div", { class: "dash-stages" }, ...stages.map((st, i) => h("div", { class: `dash-stage s${i + 1}` },
+  card.append(h("div", { class: `dash-stages n${stages.length}` }, ...stages.map((st, i) => h("div", { class: `dash-stage s${i + 1}` },
     h("div", { class: "dash-stage-name", text: st.label, title: st.report || "" }),
     st.error ? h("div", {}, h("div", { class: "dash-kpi-value", text: "—" }), h("div", { class: "dash-kpi-sub", text: st.error })) : h("div", {},
       h("div", { class: "dash-kpi-value", text: num(st.materials) }),
-      h("div", { class: "dash-kpi-sub", text: st.lines !== st.materials
-        ? `materials with a difference · ${num(st.lines)} report lines` : "materials with a difference" })),
+      h("div", { class: "dash-kpi-sub", text: (st.note || "materials with a difference")    // note: owner 09-Dec-2026
+        + (st.lines !== st.materials ? ` · ${num(st.lines)} report lines` : "") + (st.in_consolidated === false ? " · not in Consolidated" : "") })),
     sourceLine(st.task_id, st.source)))));
   card.append(h("div", { class: "dash-kpis" },
     kpiTile("Total materials (consolidated)", num(c.materials),
@@ -307,7 +307,9 @@ function materialSection(sec) {
   if (c.reports_with_data < c.reports_total) {
     card.append(h("div", { class: "notice", text: `The consolidated figures cover ${c.reports_with_data} of ${c.reports_total} reports - the others have no successful Excel file yet.` }));
   }
-  card.append(h("div", { class: "dash-foot", text: "Counted by distinct Material No.: a material with several component lines counts once per report, and a material listed by more than one report counts once in Consolidated. Category = first two digits of the Material No.; other prefixes are shown as Other." }));
+  const apart = stages.filter((st) => st.in_consolidated === false).map((st) => st.label);
+  card.append(h("div", { class: "dash-foot", text: "Counted by distinct Material No.: a material with several component lines counts once per report, and a material listed by more than one report counts once in Consolidated. Category = first two digits of the Material No.; other prefixes are shown as Other."
+    + (apart.length ? ` ${apart.join(", ")}: shown for information, not included in Consolidated.` : "") }));
   for (const ch of [...(sec.checks || []), ...stages.flatMap((st) => st.checks || [])].filter((x) => !x.ok)) {
     card.append(h("div", { class: "notice", text: `Check failed: ${ch.detail}` }));
   }

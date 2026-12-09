@@ -357,7 +357,9 @@ details.subsection label.field { margin-bottom: var(--s3); }
 /* shipment stages */
 .dash-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s4); }
 .dash-stage { border: 1px solid var(--border); border-radius: var(--r); padding: var(--s3) var(--s4); border-top: 3px solid var(--brand-2); display: flex; flex-direction: column; gap: var(--s1); }
-.dash-stage.s2 { border-top-color: #6a7fd6; } .dash-stage.s3 { border-top-color: #e3a13b; }
+.dash-stage.s2 { border-top-color: #6a7fd6; } .dash-stage.s3 { border-top-color: #e3a13b; } .dash-stage.s4 { border-top-color: #b25fa8; }
+.dash-stages.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }   /* ZMMBR section: 4 reports in one row (09-Dec-2026) */
+@media (max-width: 1100px) { .dash-stages.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .dash-stage-name { font-size: var(--fs-xs); color: var(--muted); font-weight: 650; text-transform: uppercase; letter-spacing: .04em; }
 .dash-stage-value { font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; margin-top: var(--s1); font-variant-numeric: tabular-nums; }
 .dash-stage .dash-src { margin-top: auto; padding-top: var(--s2); }
@@ -372,7 +374,7 @@ details.subsection label.field { margin-bottom: var(--s3); }
 @media (max-width: 1100px) { .dash-grid { grid-template-columns: 1fr; } }
 @media (max-width: 720px) {
   .dash-card { padding: var(--s4); }
-  .dash-stages, .dash-kpis { grid-template-columns: 1fr; }
+  .dash-stages, .dash-stages.n4, .dash-kpis { grid-template-columns: 1fr; }
   .dash-kpi-value { font-size: 20px; }
   .dash-bar-row { grid-template-columns: minmax(70px, 30%) 1fr auto; gap: var(--s2); }
   .dash-bar-count { display: none; }
