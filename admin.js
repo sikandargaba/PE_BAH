@@ -279,6 +279,25 @@ function materialSection(sec) {
   const card = h("section", { class: "dash-card dash-wide" }, head);
   if (sec.error) { card.append(h("div", { class: "dash-note", text: sec.error })); return card; }
   const c = sec.consolidated || { materials: 0, counts: [], other: 0, other_prefixes: [], in_several_reports: 0, reports_with_data: 0, reports_total: stages.length };
+  if (stages.length === 1) {                 // owner 10-Dec-2026 (MARA): one report -> ONE row: total + one tile per prefix
+    const st = stages[0];
+    head.replaceChildren(h("h3", { text: sec.title }), sourceLine(st.task_id, st.source));
+    if (st.error) { card.append(h("div", { class: "dash-note", text: st.error })); return card; }
+    card.classList.add("dash-compact");
+    const v = (x) => x ? num(x) : "—";
+    const rows = (sec.categories || []).map((label, k) => h("tr", {}, h("td", { text: label }), h("td", { class: "num", text: v(st.counts[k]) })));
+    if (st.other) rows.push(h("tr", {}, h("td", { text: `${sec.other_label || "Other"} (${c.other_prefixes.join(", ")})` }), h("td", { class: "num", text: v(st.other) })));
+    card.append(h("div", { class: "dash-compact-body" },
+      kpiTile("Total materials", num(st.materials), null, "hero"),
+      h("div", { class: "dash-table dash-mat-table" }, h("table", {},
+        h("thead", {}, h("tr", {}, h("th", { text: "Category" }), h("th", { class: "num", text: st.label }))),
+        h("tbody", {}, ...rows),
+        h("tfoot", {}, h("tr", {}, h("th", { text: "Total materials" }), h("th", { class: "num", text: num(st.materials) })))))));
+    for (const ch of [...(sec.checks || []), ...(st.checks || [])].filter((x) => !x.ok)) {
+      card.append(h("div", { class: "notice", text: `Check failed: ${ch.detail}` }));
+    }
+    return card;
+  }
   card.append(h("div", { class: `dash-stages n${stages.length}` }, ...stages.map((st, i) => h("div", { class: `dash-stage s${i + 1}` },
     h("div", { class: "dash-stage-name", text: st.label, title: st.report || "" }),
     st.error ? h("div", {}, h("div", { class: "dash-kpi-value", text: "—" }), h("div", { class: "dash-kpi-sub", text: st.error })) : h("div", {},

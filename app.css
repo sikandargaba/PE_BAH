@@ -411,3 +411,7 @@ details.subsection label.field { margin-bottom: var(--s3); }
 /* ZMMBR material section (09-Dec-2026): category table one column per report + Consolidated */
 .dash-mat-table { max-width: none; }
 .dash-mat-table td.dash-cur, .dash-mat-table th.dash-cur { margin-left: 0; }
+/* owner 10-Dec-2026 (MARA): a material section with ONE report = total tile + one compact category table */
+.dash-compact .dash-card-head { margin-bottom: var(--s3); }
+.dash-compact-body { display: grid; grid-template-columns: 200px minmax(0, 520px); gap: var(--s3); align-items: start; }
+@media (max-width: 720px) { .dash-compact-body { grid-template-columns: 1fr; } }
