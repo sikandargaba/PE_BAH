@@ -411,7 +411,20 @@ details.subsection label.field { margin-bottom: var(--s3); }
 /* ZMMBR material section (09-Dec-2026): category table one column per report + Consolidated */
 .dash-mat-table { max-width: none; }
 .dash-mat-table td.dash-cur, .dash-mat-table th.dash-cur { margin-left: 0; }
-/* owner 10-Dec-2026 (MARA): a material section with ONE report = total tile + one compact category table */
-.dash-compact .dash-card-head { margin-bottom: var(--s3); }
-.dash-compact-body { display: grid; grid-template-columns: 200px minmax(0, 520px); gap: var(--s3); align-items: start; }
-@media (max-width: 720px) { .dash-compact-body { grid-template-columns: 1fr; } }
+/* owner 10-Dec-2026 (MARA): a material section with ONE report = one full-width category table */
+.dash-compact .dash-card-head { margin-bottom: var(--s4); }
+.dash-breakdown { border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
+.dash-breakdown table { width: 100%; border-collapse: collapse; font-size: var(--fs); }
+.dash-breakdown th, .dash-breakdown td { padding: 9px 16px; border-bottom: 1px solid var(--border); text-align: left; }
+.dash-breakdown thead th { background: var(--surface-2); font-size: var(--fs-xs); font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .04em; }
+.dash-breakdown th.num, .dash-breakdown td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dash-breakdown th.num { width: 160px; }
+.dash-breakdown tbody tr:hover td { background: var(--surface-2); }
+.dash-breakdown td.dash-n { font-weight: 650; color: var(--text); }
+.dash-breakdown td.dash-pct { color: var(--muted); }
+.dash-breakdown tr.zero td { color: var(--faint); } .dash-breakdown tr.zero .dash-prefix { opacity: .55; }
+.dash-breakdown tfoot th { background: var(--surface-2); border-bottom: 0; font-size: var(--fs); font-weight: 700; color: var(--text); text-transform: none; letter-spacing: 0; }
+.dash-prefix { display: inline-block; min-width: 30px; margin-right: 10px; padding: 1px 7px; border-radius: 6px; text-align: center;
+  background: var(--brand-soft); color: var(--brand); font-size: var(--fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
+.dash-cat-name { font-weight: 550; }

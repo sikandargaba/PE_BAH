@@ -39,6 +39,7 @@ const DASH_ORDER = ["766b5bb4-cb8c-4092-ad7b-543bfcbfa0f5",   // Bank Advices or
                     "388ed79b-4d0a-4371-8cc4-b117f698fe1d",   // Resigned Employees' Assets
                     "b5b9febc-31d2-4f9b-b160-70d4081e1d02",   // Resigned Employees' Assets Without Serial No (09-Dec-2026)
                     "c16ced2c-b891-40d7-9ebc-4f3ca57b9ad1",   // Clearing Agent - Advance vs. Invoice
+                    "6c7c9952-5e73-4d6d-b746-678beef613ea",   // Materials without G/L Account (MARA): half width, right of Clearing Agent (10-Dec-2026)
                     "23680fb5-2a0f-4f4b-a5b8-fb00b073a1a0",   // Pending Knock-off - Imported Foreign Vendors
                     "materials"];                               // BOM & Master Data Differences (ZMMBR, 09-Dec-2026)
 const dashRank = (id) => { const i = DASH_ORDER.indexOf(id); return i < 0 ? 99 : i; };
@@ -284,15 +285,19 @@ function materialSection(sec) {
     head.replaceChildren(h("h3", { text: sec.title }), sourceLine(st.task_id, st.source));
     if (st.error) { card.append(h("div", { class: "dash-note", text: st.error })); return card; }
     card.classList.add("dash-compact");
-    const v = (x) => x ? num(x) : "—";
-    const rows = (sec.categories || []).map((label, k) => h("tr", {}, h("td", { text: label }), h("td", { class: "num", text: v(st.counts[k]) })));
-    if (st.other) rows.push(h("tr", {}, h("td", { text: `${sec.other_label || "Other"} (${c.other_prefixes.join(", ")})` }), h("td", { class: "num", text: v(st.other) })));
-    card.append(h("div", { class: "dash-compact-body" },
-      kpiTile("Total materials", num(st.materials), null, "hero"),
-      h("div", { class: "dash-table dash-mat-table" }, h("table", {},
-        h("thead", {}, h("tr", {}, h("th", { text: "Category" }), h("th", { class: "num", text: st.label }))),
-        h("tbody", {}, ...rows),
-        h("tfoot", {}, h("tr", {}, h("th", { text: "Total materials" }), h("th", { class: "num", text: num(st.materials) })))))));
+    card.classList.remove("dash-wide");      // owner 10-Dec-2026: half width, beside Clearing Agent - Advance vs. Invoice
+    // owner 10-Dec-2026: one table (category, materials) - display only
+    const total = st.materials || 0;
+    const cats = (sec.categories || []).map((label, k) => ({ prefix: (sec.prefixes || [])[k] || "",
+      name: String(label).replace(/^\s*\d+\s*·\s*/, ""), n: st.counts[k] || 0 }));
+    if (st.other) cats.push({ prefix: c.other_prefixes.join(", "), name: sec.other_label || "Other", n: st.other });
+    const row = (x) => h("tr", { class: x.n ? "" : "zero" },
+      h("td", {}, h("span", { class: "dash-prefix", text: x.prefix }), h("span", { class: "dash-cat-name", text: x.name })),
+      h("td", { class: "num dash-n", text: x.n ? num(x.n) : "—" }));
+    card.append(h("div", { class: "dash-breakdown" }, h("table", {},           // owner 10-Dec-2026: table only, no tile, no bars
+      h("thead", {}, h("tr", {}, h("th", { text: "Category" }), h("th", { class: "num", text: "Materials" }))),
+      h("tbody", {}, ...cats.map(row)),
+      h("tfoot", {}, h("tr", {}, h("th", { text: "Total" }), h("th", { class: "num", text: num(total) }))))));
     for (const ch of [...(sec.checks || []), ...(st.checks || [])].filter((x) => !x.ok)) {
       card.append(h("div", { class: "notice", text: `Check failed: ${ch.detail}` }));
     }
@@ -346,7 +351,7 @@ function reportSummaries() {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error("The dashboard figures are not available.");
       const items = [...(j.sections || []).map((s) => s.kind === "material_categories"
-                        ? { rank: dashRank("materials"), name: s.title, el: materialSection(s) }
+                        ? { rank: dashRank((s.stages || []).length === 1 ? s.stages[0].task_id : "materials"), name: s.title, el: materialSection(s) }
                         : { rank: dashRank("section"), name: s.title, el: shipmentSection(s) }),
                      ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.task_id), name: rep.name, el: reportCard(rep) }))]
         .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
