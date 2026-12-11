@@ -237,6 +237,8 @@ async function start() {
   const prof = (await api(`/profiles?select=full_name,email,role&id=eq.${me.user_id}`))[0];
   if (!prof || me.status !== "active") { signOutLocal(); renderLogin("Account not active for BAH."); return; }
   me.full_name = prof.full_name; me.email = prof.email;
+  // Expense Review Cockpit menu entry (administrators and the cockpit task's assignees; false before migration 7200)
+  me.er_access = await api("/rpc/er_access", { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
   const reg = await pendingRegistration();                    // invited accounts: name + usage policy first
   if (reg) { renderRegistration(reg); return; }
   tab = me.is_admin ? "admin_dashboard" : "dashboard";        // land on the dashboard for the user's role
@@ -278,10 +280,11 @@ const ICONS = {
   layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  review: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 14 2 2 4-4"/>',
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
 };
 const NAV_ICON = { sap_credentials: "key", profile: "user", admin_invitations: "invite", admin_credentials: "key", admin_vms: "server",
-  admin_system: "clock", admin_audit: "shield", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
+  admin_system: "clock", admin_audit: "shield", expense_review: "review", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
   admin_people: "users", runner: "runner", admin_runs: "history", runs: "history", reports: "reports", notifications: "mail",
   admin_releases: "releases", admin_runner_mgmt: "runner", admin_settings: "settings" };
 // Trusted Types (CSP require-trusted-types-for 'script'): the ONLY markup this portal ever parses is one of the
@@ -355,14 +358,14 @@ function layout(nav) {
 
 // A view returns either a list of nodes, or { actions: [buttons for the page header], content: [nodes] }.
 async function render() {
-  const nav = me.is_admin && typeof ADMIN_TABS !== "undefined" ? ADMIN_TABS : TABS;
+  const nav = withExpenseReviewNav(me.is_admin && typeof ADMIN_TABS !== "undefined" ? ADMIN_TABS : TABS);
   const items = nav.filter((n) => typeof n !== "string");
   if (!items.some(([k]) => k === tab)) tab = items[0][0];
   const [, title, sub] = items.find(([k]) => k === tab);
   app.replaceChildren(layout(nav));
   const body = h("div", {}, pageHead(title, sub), h("div", { class: "empty", text: "Loading…" }));
   mainArea().append(body);
-  const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]);
+  const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]) || (me.er_access && ER_VIEWS[tab]);
   try {
     const out = await view();
     const paged = !Array.isArray(out);
@@ -694,8 +697,9 @@ const VIEWS = {
   runner: runnerPage,
   async tasks() {
     const [rows, runners, open, creds] = await Promise.all([
-      api("/tasks?select=id,name,description,execution_target,execution_mode,status,schedules(frequency,run_time,weekday,month_day,last_day_of_month,anchor_date,status)&order=name")
-        .then((r) => r.filter((t) => visibleTask(t.id) && t.status !== "inactive")),     // operational tasks only
+      api("/tasks?select=id,name,description,execution_target,execution_mode,status,report_kind,schedules(frequency,run_time,weekday,month_day,last_day_of_month,anchor_date,status)&order=name")
+        .then((r) => r.filter((t) => visibleTask(t.id) && t.status !== "inactive"
+                                     && t.report_kind !== "expense_review")),     // operational tasks only; the cockpit has its own page
       api(`/runners?select=name,last_seen_at,live_permitted&status=eq.active&employee_id=eq.${me.user_id}`),
       api(`/occurrences?select=id,task_id,status&or=(employee_id.eq.${me.user_id},executor_id.eq.${me.user_id})&status=in.(pending,claimed,waiting_retry)&order=created_at.desc`),
       myCredentialRows().catch(() => null)]);

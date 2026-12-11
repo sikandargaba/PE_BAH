@@ -401,11 +401,12 @@ const visibleTask = (id) => !HIDDEN_TASK_IDS.has(id);
 // under Static Reports (bah.report_templates), dynamic reports under Dynamic Reports (bah.dynamic_reports). Each task
 // references exactly one definition of its own type, and the two types are listed and edited separately here.
 // Display labels only (stored report_kind values are unchanged): short enough to keep the Tasks table on one line.
-const REPORT_KIND_LABEL = { dynamic: "Dynamic report", month_end_pack: "Monthly reporting" };
+const REPORT_KIND_LABEL = { dynamic: "Dynamic report", month_end_pack: "Monthly reporting", expense_review: "Expense review" };
 const reportKindTag = (t) => h("span", { class: `badge ${REPORT_KIND_LABEL[t.report_kind] ? "info" : ""}`,
                                          text: REPORT_KIND_LABEL[t.report_kind] || "Static report" });
 const editReport = (t) => t.report_kind === "dynamic" ? editDynamicTask(t.id)
-                        : t.report_kind === "month_end_pack" ? editPackTask(t.id) : editTask(t.id);
+                        : t.report_kind === "month_end_pack" ? editPackTask(t.id)
+                        : t.report_kind === "expense_review" ? editCockpitTask(t.id) : editTask(t.id);
 let showInactiveTasks = false;                       // Admin > Tasks: inactive tasks hidden unless ticked
 async function adminTasks() {
   const [allTasks, people] = await Promise.all([
@@ -437,10 +438,14 @@ async function adminTasks() {
        h("button", { class: "small", text: "Edit", onclick: () => editReport(t) }),
        t.report_kind === "dynamic" && t.status === "active" && ((((t.task_configs || {}).config || {}).remarks || {}).enabled === true)
          ? remarksButton(t, () => { tab = "admin_tasks"; render(); }) : null,
-       h("button", { class: "small", text: "Run Now", disabled: t.status !== "active" || t.execution_mode === "scheduled_only",
-                     onclick: () => runNow(t) }),
-       h("button", { class: "small secondary", text: "Excel only", title: "Run Now without any e-mail: the workbook is only stored under Reports",
-                     disabled: t.status !== "active" || t.execution_mode === "scheduled_only", onclick: () => runNow(t, true) }))]];
+       t.report_kind === "expense_review"           // the cockpit runs from its own page (Execute Report), never Run Now
+         ? h("button", { class: "small", text: "Open cockpit", disabled: t.status !== "active",
+                         onclick: () => { tab = "expense_review"; render(); } })
+         : h("button", { class: "small", text: "Run Now", disabled: t.status !== "active" || t.execution_mode === "scheduled_only",
+                         onclick: () => runNow(t) }),
+       t.report_kind === "expense_review" ? null
+         : h("button", { class: "small secondary", text: "Excel only", title: "Run Now without any e-mail: the workbook is only stored under Reports",
+                         disabled: t.status !== "active" || t.execution_mode === "scheduled_only", onclick: () => runNow(t, true) }))]];
   const showBox = chk(showInactiveTasks);
   showBox.addEventListener("change", () => { showInactiveTasks = showBox.checked; render(); });
   return { actions: [h("label", { class: "toggle", title: "Inactive tasks are kept with their run history but not listed by default" },
