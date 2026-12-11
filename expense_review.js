@@ -221,7 +221,7 @@ async function erUnmatchedTab() {
       ["Total Value", (r) => h("span", { class: `er-amt${Number(r.total_value) < 0 ? " er-neg" : ""}`, text: erAmt(r.total_value) })],
       ["Records", (r) => erNum(r.record_count)],
       ["Status", (r) => h("span", { class: `badge ${r.matched ? "ok" : "bad"}`, text: r.matched ? "Matched" : r.whitelist_status === "excluded" ? "Unmatched (excluded)" : "Unmatched" })],
-      ["", (r) => r.matched ? null : h("button", { class: "small primary", text: "Add to Whitelist", onclick: () => erReviewAdd(r, runSel.value, load) })]];
+      ["", (r) => r.matched ? null : h("button", { class: "small primary", text: "Add to Whitelist", onclick: (e) => erQuickAdd(e.currentTarget, r, runSel.value, load) })]];
     out.replaceChildren(...table(cols, shown, rows.length ? "Nothing matches the filter." : erRowFilter === "unmatched" ? "No unmatched combinations - every combination is on the whitelist." : "No combinations."),
       h("p", { class: "hint", text: `${shown.length} of ${rows.length} shown. Sorted by status, then by absolute Total Value.` }));
   };
@@ -241,34 +241,205 @@ async function erUnmatchedTab() {
   await load();
   return [h("section", { class: "card" }, h("div", { class: "er-toolbar" }, h("label", { class: "field" }, "Execution", runSel),
       h("label", { class: "field" }, "Show", filter), h("label", { class: "field" }, "Filter", quick)), summary),
-    h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Combinations" })),
+    h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Combinations" }),
+        h("button", { class: "small secondary", text: "Export to Excel", title: "The execution's unmatched combinations: Cost Element and Cost Center",
+                      onclick: (e) => erExportUnmatched(e.currentTarget, runs.find((x) => x.run_id === runSel.value)) })),
       h("p", { class: "hint", text: "Add a combination only after confirming it is an approved Cost Element / Cost Center pairing. " +
         "If the SAP posting itself is wrong, arrange the correction in SAP instead." }), out)];
 }
 
-// review dialog before adding a combination from a run
-function erReviewAdd(r, runId, reload) {
-  const note = h("textarea", { rows: 2, maxlength: 300, placeholder: "Optional: approval reference or reason" });
-  const err = h("div", { class: "error", role: "alert" });
-  const ok = h("button", { class: "primary", text: "Confirm - add to whitelist" });
-  const close = erModal("Review before adding to the whitelist",
-    erDl([["Cost Element", `${r.cost_element} - ${r.cost_element_name || ""}`], ["Cost Center", `${r.cost_center} - ${r.cost_center_name || ""}`],
-          ["Functional Area", r.functional_areas], ["Total Value", erAmt(r.total_value)], ["Records", erNum(r.record_count)],
-          ["Current status", r.whitelist_status === "excluded" ? "On the whitelist but EXCLUDED - adding reactivates it" : "Not on the whitelist"]]),
-    h("label", { class: "field" }, "Note", note), err,
-    h("div", { class: "actions" }, ok));
-  ok.addEventListener("click", async () => {
-    ok.disabled = true; err.textContent = "";
-    try {
-      const res = await erRpc("er_whitelist_add", { p_cost_element: r.cost_element, p_cost_element_name: r.cost_element_name,
-        p_cost_center: r.cost_center, p_cost_center_name: r.cost_center_name, p_functional_area: r.functional_areas,
-        p_run: runId, p_reason: note.value.trim() || null });
-      close();
-      erToast(res.outcome === "already_active" ? "Already on the whitelist - nothing added." : res.outcome === "reactivated"
-        ? "Whitelist entry reactivated - the combination is now Matched." : "Added to the whitelist - the combination is now Matched.");
-      await reload();
-    } catch (x) { err.textContent = x.message; ok.disabled = false; }
-  });
+// Add to Whitelist from a run: one click, Cost Element + Cost Center only (owner 11-Dec-2026: no review screen, no
+// extra fields). er_whitelist_add keeps its rules: never a duplicate, an excluded entry is reactivated.
+async function erQuickAdd(btn, r, runId, reload) {
+  btn.disabled = true; btn.textContent = "Adding…";
+  try {
+    const res = await erRpc("er_whitelist_add", { p_cost_element: r.cost_element, p_cost_element_name: null,
+      p_cost_center: r.cost_center, p_cost_center_name: null, p_functional_area: null, p_run: runId, p_reason: null });
+    erToast(res.outcome === "already_active" ? `${r.cost_element} / ${r.cost_center} is already on the whitelist - nothing added.`
+      : res.outcome === "reactivated" ? `${r.cost_element} / ${r.cost_center}: excluded entry reactivated - now Matched.`
+      : `${r.cost_element} / ${r.cost_center} added to the whitelist - now Matched.`);
+    await reload();
+  } catch (x) {
+    btn.disabled = false; btn.textContent = "Add to Whitelist";
+    erToast(`Not added: ${x.message}`);
+  }
+}
+
+// Export to Excel: the selected execution's unmatched combinations (current match), two columns only
+async function erExportUnmatched(btn, run) {
+  if (!run) return;
+  btn.disabled = true;
+  try {
+    const rows = await erRpc("er_run_rows", { p_run: run.run_id, p_filter: "unmatched" });
+    if (!rows.length) { erToast("No unmatched combinations in this execution - nothing to export."); return; }
+    const iso = (d) => String(d || "").slice(0, 10);
+    erDownload(erXlsx("Unmatched", ["Cost Element", "Cost Center"], rows.map((r) => [r.cost_element, r.cost_center])),
+               `Unmatched_Combinations_${iso(run.period_from)}_${iso(run.period_to)}.xlsx`);
+  } catch (x) { erToast(`Export failed: ${x.message}`); } finally { btn.disabled = false; }
+}
+
+// ------------------------------------------------------------------ Excel (.xlsx) in the browser, no library
+// An .xlsx file is a ZIP of XML parts. Reading inflates with the browser's DecompressionStream ("deflate-raw");
+// writing stores the parts uncompressed. Only what the cockpit needs: the first sheet, text and number cells.
+const ER_XLSX_MAX_BYTES = 2 * 1024 * 1024;
+const ER_UPLOAD_MAX_ROWS = 5000;
+
+async function erUnzip(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  const bad = () => new Error("This is not a valid .xlsx workbook.");
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw bad();
+  const files = {};
+  for (let k = 0, n = dv.getUint16(eocd + 10, true), p = dv.getUint32(eocd + 16, true); k < n; k++) {
+    if (p + 46 > u8.length || dv.getUint32(p, true) !== 0x02014b50) throw bad();
+    const nlen = dv.getUint16(p + 28, true);
+    files[dec.decode(u8.subarray(p + 46, p + 46 + nlen))] = { method: dv.getUint16(p + 10, true), size: dv.getUint32(p + 20, true),
+                                                              off: dv.getUint32(p + 42, true) };
+    p += 46 + nlen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+  }
+  return async (name) => {
+    const f = files[name];
+    if (!f) return null;
+    const start = f.off + 30 + dv.getUint16(f.off + 26, true) + dv.getUint16(f.off + 28, true);
+    const data = u8.subarray(start, start + f.size);
+    if (f.method === 0) return dec.decode(data);
+    if (f.method !== 8 || typeof DecompressionStream === "undefined") throw new Error("This browser cannot read the workbook - use a current Edge or Chrome.");
+    return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  };
+}
+
+const erColIndex = (ref) => { let n = 0; for (const ch of String(ref).replace(/[0-9]+$/, "")) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; };
+
+// Minimal XML reading with regular expressions: the portal's CSP (require-trusted-types-for 'script') does not allow
+// DOMParser.parseFromString, and the SpreadsheetML parts needed here are simple and machine-written.
+const erXmlText = (s) => String(s ?? "").replace(/&(?:#x([0-9a-f]+)|#(\d+)|(lt|gt|amp|quot|apos));/gi, (_, hex, dec, n) =>
+  hex ? String.fromCodePoint(parseInt(hex, 16)) : dec ? String.fromCodePoint(Number(dec))
+      : { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" }[n.toLowerCase()]);
+const erAttr = (attrs, name) => { const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`).exec(attrs); return m ? erXmlText(m[1]) : null; };
+const erTags = (xml, tag) => [...xml.matchAll(new RegExp(`<(?:\\w+:)?${tag}\\b([^>]*?)(?:/>|>([\\s\\S]*?)</(?:\\w+:)?${tag}>)`, "g"))]
+  .map((m) => ({ attrs: m[1], body: m[2] || "" }));
+const erTexts = (xml) => erTags(xml.replace(/<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g, ""), "t").map((t) => erXmlText(t.body)).join("");
+
+// the first worksheet as an array of rows (each an array of cell texts)
+async function erReadFirstSheet(file) {
+  const get = await erUnzip(await file.arrayBuffer());
+  const wb = await get("xl/workbook.xml");
+  if (!wb) throw new Error("This is not a valid .xlsx workbook.");
+  const first = erTags(wb, "sheet")[0];
+  const rid = first && (/\s\w+:id\s*=\s*"([^"]*)"/.exec(first.attrs) || [])[1];
+  let path = "xl/worksheets/sheet1.xml";
+  const rels = await get("xl/_rels/workbook.xml.rels");
+  if (rels && rid) {
+    for (const r of erTags(rels, "Relationship")) {
+      if (erAttr(r.attrs, "Id") === rid) { const t = erAttr(r.attrs, "Target") || ""; path = t.startsWith("/") ? t.slice(1) : "xl/" + t.replace(/^\.\//, ""); }
+    }
+  }
+  const ss = await get("xl/sharedStrings.xml");
+  const shared = ss ? erTags(ss, "si").map((si) => erTexts(si.body)) : [];
+  const sheet = await get(path);
+  if (!sheet) throw new Error("The workbook has no readable sheet.");
+  const rows = [];
+  for (const r of erTags(sheet, "row")) {
+    const cells = [];
+    let next = 0;
+    for (const c of erTags(r.body, "c")) {
+      const ref = erAttr(c.attrs, "r"), col = ref ? erColIndex(ref) : next;
+      next = col + 1;
+      const t = erAttr(c.attrs, "t"), v = erTags(c.body, "v")[0];
+      cells[col] = t === "s" ? (shared[Number(v && v.body)] ?? "")
+                 : t === "inlineStr" ? erTexts(c.body)
+                 : v ? erXmlText(v.body) : "";
+    }
+    rows.push({ no: Number(erAttr(r.attrs, "r")) || rows.length + 1, cells });
+  }
+  return rows;
+}
+
+// a code as BAH stores it: trimmed, upper case; numbers Excel wrote as 5.11E+7 or 51100026.0 become plain digits
+function erCellCode(v) {
+  let s = String(v ?? "").trim().toUpperCase();
+  if (/^\d+(\.\d+)?E\+?\d+$/.test(s)) s = BigInt(Math.round(Number(s))).toString();
+  else if (/^\d+\.0+$/.test(s)) s = s.replace(/\.0+$/, "");
+  return s;
+}
+const erKey = (code) => code.replace(/^0+(?=.)/, "");      // the whitelist's matching key: no leading zeros
+
+let erCrcTable = null;
+function erCrc32(u8) {
+  if (!erCrcTable) {
+    erCrcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; erCrcTable[n] = c >>> 0; }
+  }
+  let c = 0xffffffff;
+  for (let i = 0; i < u8.length; i++) c = erCrcTable[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// a ZIP with stored (uncompressed) entries
+function erZip(entries) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  let offset = 0;
+  for (const [name, text] of entries) {
+    const nm = enc.encode(name), data = enc.encode(text), crc = erCrc32(data);
+    const loc = new DataView(new ArrayBuffer(30));
+    loc.setUint32(0, 0x04034b50, true); loc.setUint16(4, 20, true); loc.setUint16(6, 0x0800, true);
+    loc.setUint32(14, crc, true); loc.setUint32(18, data.length, true); loc.setUint32(22, data.length, true); loc.setUint16(26, nm.length, true);
+    const cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true); cen.setUint16(8, 0x0800, true);
+    cen.setUint32(16, crc, true); cen.setUint32(20, data.length, true); cen.setUint32(24, data.length, true); cen.setUint16(28, nm.length, true);
+    cen.setUint32(42, offset, true);
+    parts.push(new Uint8Array(loc.buffer), nm, data);
+    central.push(new Uint8Array(cen.buffer), nm);
+    offset += 30 + nm.length + data.length;
+  }
+  const size = central.reduce((s, p) => s + p.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+  end.setUint32(12, size, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+// one sheet, text cells only (codes keep every digit and leading zero), bold heading row
+function erXlsx(sheetName, headers, rows) {
+  const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+  const col = (i) => String.fromCharCode(65 + i);
+  const line = (vals, n, style) => `<row r="${n}">${vals.map((v, i) =>
+    `<c r="${col(i)}${n}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t>${esc(v)}</t></is></c>`).join("")}</row>`;
+  const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>' +
+    headers.map((_, i) => `<col min="${i + 1}" max="${i + 1}" width="18" customWidth="1"/>`).join("") + "</cols><sheetData>" +
+    line(headers, 1, 1) + rows.map((r, i) => line(r, i + 2, 0)).join("") + "</sheetData></worksheet>";
+  return erZip([
+    ["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+    ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ["xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
+      `<sheet name="${esc(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ["xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+      '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+      '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+    ["xl/worksheets/sheet1.xml", sheet]]);
+}
+
+function erDownload(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = h("a", { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 function erToast(text) {
@@ -314,7 +485,9 @@ async function erWhitelistTab() {
   await Promise.all([load(), erRecent(recent)]);
   return [h("section", { class: "card" },
       h("div", { class: "card-head" }, h("h2", { text: "Approved combinations" }),
-        h("button", { class: "small primary", text: "Add combination", onclick: () => erManualAdd(refresh) })),
+        h("div", { class: "actions" },
+          h("button", { class: "small secondary", text: "Upload Excel", onclick: () => erUploadWhitelist(refresh) }),
+          h("button", { class: "small primary", text: "Add combination", onclick: () => erManualAdd(refresh) }))),
       h("div", { class: "er-toolbar" }, seg, search), out, pager),
     recent];
 }
@@ -352,6 +525,113 @@ function erManualAdd(reload) {
       reload();
     } catch (x) { err.textContent = x.message; ok.disabled = false; }
   });
+}
+
+// every whitelist entry of one status (keys only), read through the normal search in pages of 500
+async function erWhitelistKeys(status) {
+  const keys = new Map();
+  for (let off = 0; ; off += 500) {
+    const res = await erRpc("er_whitelist_search", { p_status: status, p_query: null, p_limit: 500, p_offset: off });
+    for (const w of res.rows) keys.set(`${erKey(w.cost_element)}|${erKey(w.cost_center)}`, w);
+    if (!res.rows.length || off + 500 >= res.total) return keys;
+  }
+}
+
+// Excel upload: two columns "Cost Element" and "Cost Center". Checked in the browser first (headings, codes, repeats in
+// the file, entries already on the whitelist); only new combinations are then added, one er_whitelist_add each, so
+// the database rules (access, code format, no duplicate record) apply exactly as for a manual add. Excluded entries
+// are reported, never reactivated by an upload.
+function erUploadWhitelist(reload) {
+  const file = h("input", { type: "file", accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const err = h("div", { class: "error", role: "alert" });
+  const out = h("div", {});
+  const check = h("button", { class: "primary", text: "Check file" });
+  const close = erModal("Upload whitelist combinations (Excel)",
+    h("p", { class: "hint", text: 'One sheet with two columns headed "Cost Element" and "Cost Center" (first row). .xlsx, at most 2 MB and ' +
+      `${erNum(ER_UPLOAD_MAX_ROWS)} rows. Codes are matched without leading zeros; nothing already on the whitelist is added again.` }),
+    field("Excel file (.xlsx)", file), err, h("div", { class: "actions" }, check), out);
+  let busy = false;
+  check.addEventListener("click", async () => {
+    if (busy) return;
+    err.textContent = ""; out.replaceChildren();
+    const f = file.files && file.files[0];
+    if (!f) { err.textContent = "Choose the Excel file."; return; }
+    if (!/\.xlsx$/i.test(f.name)) { err.textContent = "The file must be an .xlsx workbook."; return; }
+    if (f.size > ER_XLSX_MAX_BYTES) { err.textContent = "The file must be at most 2 MB."; return; }
+    busy = true; check.disabled = true; check.textContent = "Checking…";
+    try {
+      const plan = await erPlanUpload(f);
+      out.replaceChildren(erUploadSummary(plan, f.name, () => { close(); reload(); }));
+    } catch (x) { err.textContent = x.message; } finally { busy = false; check.disabled = false; check.textContent = "Check file"; }
+  });
+}
+
+async function erPlanUpload(f) {
+  const rows = await erReadFirstSheet(f);
+  const head = rows.find((r) => r.cells.some((c) => String(c ?? "").trim()));
+  if (!head) throw new Error("The sheet is empty.");
+  const norm = (s) => String(s ?? "").trim().toLowerCase().replace(/[\s_.-]+/g, " ");
+  const ceCol = head.cells.findIndex((c) => norm(c) === "cost element"), ccCol = head.cells.findIndex((c) => norm(c) === "cost center");
+  if (ceCol < 0 || ccCol < 0) throw new Error('The first row must have the headings "Cost Element" and "Cost Center".');
+  const data = rows.filter((r) => r.no > head.no && r.cells.some((c) => String(c ?? "").trim()));
+  if (data.length > ER_UPLOAD_MAX_ROWS) throw new Error(`The file has ${erNum(data.length)} rows; at most ${erNum(ER_UPLOAD_MAX_ROWS)} per upload.`);
+  if (!data.length) throw new Error("The file has no combinations below the headings.");
+  const [active, excluded] = await Promise.all([erWhitelistKeys("active"), erWhitelistKeys("excluded")]);
+  const plan = { read: data.length, add: [], active: [], excluded: [], repeats: [], invalid: [] };
+  const seen = new Set();
+  for (const r of data) {
+    const ce = erCellCode(r.cells[ceCol]), cc = erCellCode(r.cells[ccCol]);
+    if (!/^[0-9A-Z]{1,12}$/.test(ce) || !/^[0-9A-Z]{1,12}$/.test(cc)) {
+      plan.invalid.push({ row: r.no, ce, cc, why: !ce || !cc ? "Cost Element or Cost Center missing" : "codes must be 1-12 letters or digits" });
+      continue;
+    }
+    const key = `${erKey(ce)}|${erKey(cc)}`, item = { row: r.no, ce, cc };
+    if (seen.has(key)) { plan.repeats.push(item); continue; }
+    seen.add(key);
+    if (active.has(key)) plan.active.push(item);
+    else if (excluded.has(key)) plan.excluded.push(item);
+    else plan.add.push(item);
+  }
+  return plan;
+}
+
+function erUploadSummary(p, fileName, done) {
+  const list = (items, extra) => items.slice(0, 20).map((i) => `row ${i.row}: ${i.ce || "—"} / ${i.cc || "—"}${extra ? ` (${extra(i)})` : ""}`).join("; ")
+    + (items.length > 20 ? ` … (${erNum(items.length)} in all)` : "");
+  const status = h("div", { class: "hint", role: "status" });
+  const err = h("div", { class: "error", role: "alert" });
+  const go = h("button", { class: "primary", text: `Add ${erNum(p.add.length)} new combination${p.add.length === 1 ? "" : "s"}`, disabled: !p.add.length });
+  go.addEventListener("click", async () => {
+    go.disabled = true; err.textContent = "";
+    const n = { added: 0, already: 0, failed: [] };
+    let next = 0;
+    const reason = `Excel upload: ${fileName}`.slice(0, 300);
+    const worker = async () => {
+      while (next < p.add.length) {
+        const i = p.add[next++];
+        try {
+          const res = await erRpc("er_whitelist_add", { p_cost_element: i.ce, p_cost_element_name: null, p_cost_center: i.cc,
+            p_cost_center_name: null, p_functional_area: null, p_run: null, p_reason: reason });
+          if (res.outcome === "added") n.added++; else n.already++;
+        } catch (x) { n.failed.push({ ...i, msg: x.message }); }
+        status.textContent = `Adding… ${erNum(n.added + n.already + n.failed.length)} of ${erNum(p.add.length)}`;
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, p.add.length) }, worker));
+    status.textContent = `Done: ${erNum(n.added)} added` + (n.already ? `, ${erNum(n.already)} were already on the whitelist` : "")
+      + (n.failed.length ? `, ${erNum(n.failed.length)} failed` : "") + ".";
+    if (n.failed.length) err.textContent = `Not added - ${list(n.failed, (i) => i.msg)}`;
+    erToast(`Excel upload: ${erNum(n.added)} combination${n.added === 1 ? "" : "s"} added to the whitelist.`);
+    go.replaceWith(h("button", { class: "secondary", text: "Close", onclick: done }));
+  });
+  return h("div", { class: "er-upload-summary" },
+    erDl([["File", fileName], ["Rows read", erNum(p.read)], ["New - will be added", erNum(p.add.length)],
+          ["Already on the whitelist", erNum(p.active.length)],
+          ["Excluded entries", p.excluded.length ? `${erNum(p.excluded.length)} - left excluded (reactivate them under Excluded if they are approved again)` : "0"],
+          ["Repeated in the file", p.repeats.length ? `${erNum(p.repeats.length)} - counted once` : "0"],
+          ["Invalid rows", p.invalid.length ? `${erNum(p.invalid.length)} - skipped: ${list(p.invalid, (i) => i.why)}` : "0"]]),
+    p.excluded.length ? h("p", { class: "hint", text: `Excluded: ${list(p.excluded)}` }) : null,
+    h("div", { class: "actions" }, go), status, err);
 }
 
 function erChangeStatus(w, status, reload) {
