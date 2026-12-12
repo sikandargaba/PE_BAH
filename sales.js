@@ -1,5 +1,5 @@
-// BAH portal - Sales Management & Reporting, Phase 1 (migration 20261212007400).
-// Pages: Customer Master - Country Mapping (SAP KNA1 C/R -> country) - Export Rates Management - Sales Access (admins).
+// BAH portal - Sales Management & Reporting, Phase 1 (migration 20261212007400) + Phase 2a (migration 20261212007500).
+// Pages: Customer Master - Country Mapping (SAP KNA1 C/R -> country) - Export Rates Management - Baseline & Budget - Sales Access (admins).
 // Shown to BAH administrators and to users given a Sales role (viewer / editor / rate_manager). Everything goes through
 // the bah.sm_* database functions; no table is read directly. All text is set with textContent (h()), never parsed as
 // markup. Loaded after expense_review.js (erModal / erToast / erReadFirstSheet / erCellCode / erDate / erNum) and before
@@ -357,11 +357,163 @@ async function smAccessPage() {
         rows, "Nobody has been given access yet."))];
 }
 
+// ------------------------------------------------------------------ page: Baseline & Budget (Phase 2a, migration 7500)
+let smPlanFy = null;
+const smMoney = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US", { maximumFractionDigits: 0 }));
+const smIsNum = (s) => /^-?\d+(\.\d+)?(E-?\d+)?$/i.test(String(s ?? "").trim());
+const smCellNum = (s) => { const t = String(s ?? "").trim(); return t === "" || t === "-" ? 0 : smIsNum(t) ? Math.round(Number(t) * 100) / 100 : NaN; };
+// an Excel date serial (or "Jul-26" / "2026-07") -> "YYYY-MM"
+function smCellMonth(s) {
+  const t = String(s ?? "").trim();
+  if (/^\d{5}(\.0+)?$/.test(t) && Number(t) > 36000 && Number(t) < 80000) {
+    const d = new Date(Math.round((Number(t) - 25569) * 86400000));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  }
+  let m = /^(\d{4})-(\d{2})/.exec(t); if (m) return `${m[1]}-${m[2]}`;
+  m = /^([A-Za-z]{3})[\s-]+(\d{2}|\d{4})$/.exec(t);
+  if (m) { const i = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m[1].toLowerCase());
+    if (i >= 0) return `${m[2].length === 2 ? `20${m[2]}` : m[2]}-${String(i + 1).padStart(2, "0")}`; }
+  return null;
+}
+const smIsTotal = (s) => /^total\b|\btotal$/i.test(String(s ?? "").trim());
+
+// Budget sheet: one heading row with month dates (Jul .. Jun), country names in the first column of that row.
+function smParseBudget(sheet) {
+  const head = sheet.find((r) => r.cells.filter((c) => smCellMonth(c)).length >= 6);
+  if (!head) throw new Error("No heading row with months (Jul .. Jun) was found.");
+  const nameCol = head.cells.findIndex((c) => String(c ?? "").trim() !== "");
+  const months = head.cells.map((c, i) => [i, smCellMonth(c)]).filter(([i, k]) => k && i !== nameCol);
+  const rows = [];
+  for (const r of sheet.filter((x) => x.no > head.no)) {
+    const name = String(r.cells[nameCol] ?? "").trim();
+    if (!name || smIsNum(name) || smIsTotal(name)) continue;
+    const m = {};
+    for (const [i, k] of months) { const v = smCellNum(r.cells[i]); if (Number.isNaN(v)) throw new Error(`Row ${r.no} (${name}): "${r.cells[i]}" is not a number.`); m[k] = v; }
+    rows.push({ row: r.no, country: name, months: m });
+  }
+  if (!rows.length) throw new Error("The sheet has no country rows below the month headings.");
+  return rows;
+}
+// Baseline sheet: country name, Budget, Actual (and Ach %) per row; a PKR block, then a "Foreign Currency Summary" block in USD.
+function smParseBaseline(sheet) {
+  const block = { pkr: new Map(), usd: new Map() };
+  let cur = "pkr";
+  for (const r of sheet) {
+    const i = r.cells.findIndex((c) => String(c ?? "").trim() !== "" && !smIsNum(c));
+    if (i < 0) continue;
+    const name = String(r.cells[i]).trim();
+    if (/foreign currency/i.test(name)) { cur = "usd"; continue; }
+    if (smIsTotal(name) || /^(budget|actual|ach)/i.test(name)) continue;
+    const b = smCellNum(r.cells[i + 1]), a = smCellNum(r.cells[i + 2]);
+    if (Number.isNaN(b) || Number.isNaN(a) || String(r.cells[i + 1] ?? "").trim() === "" && String(r.cells[i + 2] ?? "").trim() === "") continue;
+    if (block[cur].has(name.toLowerCase())) throw new Error(`Row ${r.no}: "${name}" appears twice in the ${cur.toUpperCase()} block.`);
+    block[cur].set(name.toLowerCase(), { row: r.no, name, b, a });
+  }
+  if (!block.usd.size) throw new Error('No "Foreign Currency Summary" (USD) block was found.');
+  const names = new Set([...block.pkr.keys(), ...block.usd.keys()]);
+  return [...names].map((k) => { const p = block.pkr.get(k), u = block.usd.get(k);
+    return { row: (u || p).row, country: (u || p).name, budget_usd: u ? u.b : 0, actual_usd: u ? u.a : 0, budget_pkr: p ? p.b : 0, actual_pkr: p ? p.a : 0,
+      missing: !p ? "PKR" : !u ? "USD" : null }; });
+}
+
+function smPlanImport(kind, fy, cutover, pkrRate, reload) {
+  const file = h("input", { type: "file", accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const err = h("div", { class: "error", role: "alert" }), out = h("div", {});
+  const check = h("button", { class: "primary", text: "Check file" });
+  const periodTo = new Date(Date.parse(`${cutover}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+  const hint = kind === "budget"
+    ? `Monthly budget in USD: one heading row with the months (Jul .. Jun) and the country names in the first column. PKR = USD × ${pkrRate}. Replaces the current budget for this financial year.`
+    : `Year-to-date per country up to ${erDate(periodTo)} (SAP data starts ${erDate(cutover)}): country, Budget, Actual in PKR, then the "Foreign Currency Summary" block in USD. Replaces the current baseline.`;
+  const close = erModal(kind === "budget" ? "Upload budget" : "Upload baseline (opening actuals)", h("p", { class: "hint", text: hint }),
+    field("Excel file (.xlsx)", file), err, h("div", { class: "actions" }, check), out);
+  check.addEventListener("click", async () => {
+    err.textContent = ""; out.replaceChildren();
+    const f = file.files && file.files[0];
+    if (!f) { err.textContent = "Choose the Excel file."; return; }
+    if (!/\.xlsx$/i.test(f.name) || f.size > SM_UPLOAD_MAX_BYTES) { err.textContent = "The file must be an .xlsx workbook of at most 4 MB."; return; }
+    check.disabled = true; check.textContent = "Checking…";
+    try {
+      const sheet = await erReadFirstSheet(f);
+      const parsed = kind === "budget" ? smParseBudget(sheet) : smParseBaseline(sheet);
+      const sha = await smSha256(f);
+      const args = kind === "budget" ? { p_rows: parsed, p_fy: fy, p_file: f.name, p_sha256: sha }
+        : { p_rows: parsed.map(({ missing, ...x }) => x), p_fy: fy, p_period_to: periodTo, p_file: f.name, p_sha256: sha };
+      const rpc = kind === "budget" ? "sm_budget_import" : "sm_baseline_import";
+      const plan = await smRpc(rpc, { ...args, p_apply: false });
+      const blocked = plan.unknown.length + plan.invalid.length > 0;
+      const warn = kind === "budget" ? [] : parsed.filter((x) => x.missing).map((x) => `${x.country} (no ${x.missing} row)`)
+        .concat(plan.rows.filter((x) => x.budget_usd && Math.abs(x.budget_pkr / x.budget_usd / pkrRate - 1) > 0.02)
+          .map((x) => `${x.file_name}: PKR budget ${smMoney(x.budget_pkr)} = ${smRate(x.budget_pkr / x.budget_usd, 2)} per USD`));
+      const apply = h("button", { class: "primary", text: `Replace with ${erNum(plan.rows.length)} countries`, disabled: blocked });
+      apply.addEventListener("click", async () => {
+        apply.disabled = true; apply.textContent = "Importing…";
+        try { const res = await smRpc(rpc, { ...args, p_apply: true }); close(); erToast(`${erNum(res.added)} countries imported.`); reload(); }
+        catch (x) { err.textContent = x.message; apply.disabled = false; apply.textContent = "Import"; }
+      });
+      const summary = kind === "budget"
+        ? `${erNum(plan.rows.length)} countries, total USD ${smMoney(plan.total_usd)} (PKR ${smMoney(plan.total_usd * plan.pkr_rate)}).`
+        : `${erNum(plan.rows.length)} countries. Budget USD ${smMoney(plan.totals.budget_usd)}, Actual USD ${smMoney(plan.totals.actual_usd)}; `
+          + `Budget PKR ${smMoney(plan.totals.budget_pkr)}, Actual PKR ${smMoney(plan.totals.actual_pkr)}.`;
+      out.replaceChildren(h("section", { class: "card" }, h("p", { text: summary }),
+        smPlanList("Name in file → country", plan.rows.filter((x) => x.file_name.trim() !== x.country), (x) => `${x.file_name.trim()} → ${x.country}`),
+        smPlanList("Unknown country (add it or an alias first)", plan.unknown, (x) => `row ${x.row}: ${x.country}`, "bad"),
+        smPlanList("Invalid rows", plan.invalid, (x) => `row ${x.row}: ${x.country} – ${x.why}`, "bad"),
+        smPlanList("Check before importing", warn, (x) => x, "warn"),
+        kind === "budget" ? smPlanList("Skipped (all months 0)", plan.skipped_zero, (x) => x) : null,
+        h("div", { class: "actions" }, apply)));
+    } catch (x) { err.textContent = x.message; } finally { check.disabled = false; check.textContent = "Check file"; }
+  });
+}
+
+async function smPlanPage() {
+  await smContext();
+  if (smPlanFy === null) smPlanFy = smCtx.fy_current;
+  const fySel = sel(String(smPlanFy), (smCtx.fy_list || []).map((f) => [String(f.fy), f.label]));
+  const out = h("div", {});
+  let v = null;
+  async function load() {
+    out.replaceChildren(h("div", { class: "empty", text: "Loading…" }));
+    v = await smRpc("sm_plan_view", { p_fy: smPlanFy });
+    const keys = SM_MONTHS.map((_, i) => smMonthKey(smPlanFy, i));
+    const src = (b) => (b ? `${b.file_name} · imported ${fmt(b.imported_at)}${b.imported_by ? ` by ${b.imported_by}` : ""}` : "Not imported yet.");
+    const bt = v.budget.reduce((s, r) => s + Number(r.total_usd), 0);
+    const mt = (k) => v.budget.reduce((s, r) => s + Number(r.months[k] || 0), 0);
+    const tb = (f) => v.baseline.reduce((s, r) => s + Number(r[f]), 0);
+    const budgetCols = [["Country", (r) => h("div", {}, h("strong", { text: r.country }), r.file_name.trim() !== r.country ? h("div", { class: "muted", text: `file: ${r.file_name.trim()}` }) : null)],
+      ...keys.map((k) => [smMonthLabel(k), (r) => (r.months[k] ? smMoney(r.months[k]) : "—")]), ["Total USD", (r) => h("strong", { text: smMoney(r.total_usd) })]];
+    const budgetRows = v.budget.length ? [...v.budget, { country: "Total", file_name: "Total", months: Object.fromEntries(keys.map((k) => [k, mt(k)])), total_usd: bt }] : [];
+    const baseCols = [["Country", (r) => h("div", {}, h("strong", { text: r.country }), r.file_name && r.file_name.trim() !== r.country ? h("div", { class: "muted", text: `file: ${r.file_name.trim()}` }) : null)],
+      ["Budget USD", (r) => smMoney(r.budget_usd)], ["Actual USD", (r) => smMoney(r.actual_usd)],
+      ["Ach %", (r) => (Number(r.budget_usd) ? `${(r.actual_usd / r.budget_usd * 100).toFixed(1)}%` : "—")],
+      ["Budget PKR", (r) => smMoney(r.budget_pkr)], ["Actual PKR", (r) => smMoney(r.actual_pkr)]];
+    const baseRows = v.baseline.length ? [...v.baseline, { country: "Total", budget_usd: tb("budget_usd"), actual_usd: tb("actual_usd"), budget_pkr: tb("budget_pkr"), actual_pkr: tb("actual_pkr") }] : [];
+    const periodTo = v.baseline[0] ? v.baseline[0].period_to : null;
+    out.replaceChildren(
+      h("div", { class: "grid kpis" }, erKpi("Budget FY (USD)", smMoney(bt)), erKpi("Baseline actual (USD)", smMoney(tb("actual_usd"))),
+        erKpi("SAP actuals from", erDate(v.cutover)), erKpi("Budget PKR rate", String(v.pkr_rate))),
+      h("section", { class: "card" }, h("h3", { text: `Opening actuals (baseline)${periodTo ? ` up to ${erDate(periodTo)}` : ""}` }),
+        h("p", { class: "hint", text: src(v.baseline_batch) }), ...table(baseCols, baseRows, "No baseline for this financial year.")),
+      h("section", { class: "card" }, h("h3", { text: "Monthly budget (USD)" }), h("p", { class: "hint", text: src(v.budget_batch) }),
+        ...table(budgetCols, budgetRows, "No budget for this financial year.")),
+      v.aliases.length ? h("section", { class: "card" }, h("h3", { text: "Names in files that report under a country" }),
+        ...table([["Name in file", (a) => a.alias], ["Country", (a) => a.country]], v.aliases, "")) : null);
+  }
+  fySel.addEventListener("change", () => { smPlanFy = Number(fySel.value); load(); });
+  await load();
+  const up = (kind) => smPlanImport(kind, smPlanFy, v.cutover, Number(v.pkr_rate), load);
+  return { actions: smCtx.is_admin ? [h("button", { class: "secondary", text: "Upload baseline", onclick: () => up("baseline") }),
+      h("button", { class: "primary", text: "Upload budget", onclick: () => up("budget") })] : [],
+    content: [h("section", { class: "card" }, h("div", { class: "er-toolbar" }, field("Financial year", fySel)),
+      h("p", { class: "hint", text: "Before SAP data starts, actuals come from the baseline file (one year-to-date figure per country). From that date on, "
+        + "actuals come from SAP (Phase 2b). Budget is monthly per country, in USD; PKR uses the budget rate." })), out] };
+}
+
 // ------------------------------------------------------------------ menu (me.sm_access set at sign-in)
 const SM_NAV = ["Sales Management & Reporting",
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under."],
-  ["sm_rates", "Export Rates Management", "Approved reporting rates per customer, currency and month of the financial year."]];
+  ["sm_rates", "Export Rates Management", "Approved reporting rates per customer, currency and month of the financial year."],
+  ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
 const SM_ADMIN_NAV = ["sm_access", "Sales Access", "Who may view, edit or manage rates in Sales Management."];
 function withSalesNav(nav) {
   if (!me || !me.sm_access) return nav;
@@ -369,5 +521,5 @@ function withSalesNav(nav) {
   const at = nav.findIndex((n, i) => i > 0 && typeof n === "string");
   return at < 0 ? [...nav, ...section] : [...nav.slice(0, at), ...section, ...nav.slice(at)];
 }
-const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_rates: smRatesPage };
+const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_rates: smRatesPage, sm_plan: smPlanPage };
 const SM_ADMIN_VIEWS = { sm_access: smAccessPage };
