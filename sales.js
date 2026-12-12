@@ -1,0 +1,373 @@
+// BAH portal - Sales Management & Reporting, Phase 1 (migration 20261212007400).
+// Pages: Customer Master - Country Mapping (SAP KNA1 C/R -> country) - Export Rates Management - Sales Access (admins).
+// Shown to BAH administrators and to users given a Sales role (viewer / editor / rate_manager). Everything goes through
+// the bah.sm_* database functions; no table is read directly. All text is set with textContent (h()), never parsed as
+// markup. Loaded after expense_review.js (erModal / erToast / erReadFirstSheet / erCellCode / erDate / erNum) and before
+// app.js. Later phases add Sales Dashboard, Export Sales and Exchange Rate Discrepancies to the same menu section.
+
+const SM_MONTHS = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
+const SM_STATUS = { complete: ["Complete", "ok"], needs_country: ["Needs country", "warn"], pending_sap: ["Waiting for SAP", "info"],
+                    not_found_in_sap: ["Not found in SAP", "bad"] };
+const SM_SOURCE = { import: "Excel import", manual: "Entered in BAH", sap_kna1: "SAP KNA1" };
+const SM_ROLE = { viewer: "Viewer (read only)", editor: "Editor (customers, mapping)", rate_manager: "Rate Manager (+ export rates)" };
+const SM_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+
+let smCtx = null;                          // sm_context() of the open page
+let smCustQuery = "", smCustStatus = "all", smCustPage = 0;
+let smRateFy = null, smRateQuery = "";
+
+const smRpc = (fn, args = {}) => api(`/rpc/${fn}`, { method: "POST", body: JSON.stringify(args) });
+const smCode = (c) => h("span", { class: "mono", text: c || "—" });
+const smRate = (n, d = 4) => (n === null || n === undefined ? "—"
+  : Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: d }));
+const smBadge = (s) => { const [t, c] = SM_STATUS[s] || [s, ""]; return h("span", { class: `badge ${c}`, text: t }); };
+const smMonthKey = (fy, i) => { const y = i < 6 ? fy : fy + 1, m = ((i + 6) % 12) + 1; return `${y}-${String(m).padStart(2, "0")}`; };
+const smMonthLabel = (key) => { const [y, m] = key.split("-").map(Number); return `${SM_MONTHS[(m + 5) % 12]}-${y}`; };
+async function smContext() { smCtx = await smRpc("sm_context"); return smCtx; }
+async function smSha256(file) {
+  const d = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+const smNorm = (s) => String(s ?? "").trim().toLowerCase().replace(/[\s_./-]+/g, " ").trim();
+
+// ------------------------------------------------------------------ shared: Excel import (check, then apply)
+// spec: { title, hint, columns: [[key, [accepted headings...]]], rpc, describe(plan) -> nodes }
+function smImport(spec, reload) {
+  const file = h("input", { type: "file", accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const err = h("div", { class: "error", role: "alert" }), out = h("div", {});
+  const check = h("button", { class: "primary", text: "Check file" });
+  const close = erModal(spec.title, h("p", { class: "hint", text: spec.hint }), field("Excel file (.xlsx)", file), err,
+    h("div", { class: "actions" }, check), out);
+  check.addEventListener("click", async () => {
+    err.textContent = ""; out.replaceChildren();
+    const f = file.files && file.files[0];
+    if (!f) { err.textContent = "Choose the Excel file."; return; }
+    if (!/\.xlsx$/i.test(f.name)) { err.textContent = "The file must be an .xlsx workbook."; return; }
+    if (f.size > SM_UPLOAD_MAX_BYTES) { err.textContent = "The file must be at most 4 MB."; return; }
+    check.disabled = true; check.textContent = "Checking…";
+    try {
+      const sheet = await erReadFirstSheet(f);
+      const head = sheet.find((r) => r.cells.some((c) => String(c ?? "").trim()));
+      if (!head) throw new Error("The sheet is empty.");
+      const idx = {};
+      for (const [key, names] of spec.columns) {
+        idx[key] = head.cells.findIndex((c) => names.includes(smNorm(c)));
+        if (idx[key] < 0) throw new Error(`The first row must have a "${names[0]}" heading.`);
+      }
+      const rows = sheet.filter((r) => r.no > head.no && r.cells.some((c) => String(c ?? "").trim()))
+        .map((r) => Object.fromEntries([["row", r.no], ...spec.columns.map(([k]) => [k, k === "code" ? erCellCode(r.cells[idx[k]]) : String(r.cells[idx[k]] ?? "").trim()])]));
+      if (!rows.length) throw new Error("The file has no rows below the headings.");
+      const sha = await smSha256(f);
+      const plan = await smRpc(spec.rpc, { p_rows: rows, p_file: f.name, p_sha256: sha, p_apply: false });
+      const apply = h("button", { class: "primary", text: `Import ${erNum(plan.add.length)} new row(s)`, disabled: !plan.add.length });
+      apply.addEventListener("click", async () => {
+        apply.disabled = true; apply.textContent = "Importing…";
+        try {
+          const res = await smRpc(spec.rpc, { p_rows: rows, p_file: f.name, p_sha256: sha, p_apply: true });
+          close(); erToast(`${erNum(res.added)} row(s) imported.`); reload();
+        } catch (x) { err.textContent = x.message; apply.disabled = false; apply.textContent = "Import"; }
+      });
+      out.replaceChildren(h("section", { class: "card" }, ...spec.describe(plan), h("div", { class: "actions" }, apply)));
+    } catch (x) { err.textContent = x.message; } finally { check.disabled = false; check.textContent = "Check file"; }
+  });
+}
+function smPlanList(label, items, fmtItem, tone) {
+  if (!items || !items.length) return null;
+  const shown = items.slice(0, 15).map(fmtItem).join("; ") + (items.length > 15 ? ` … (${erNum(items.length)} in all)` : "");
+  return h("div", { class: `notice${tone ? ` ${tone}` : ""}` }, h("div", {}, h("strong", { text: `${label}: ${erNum(items.length)}` }), h("div", { text: shown })));
+}
+
+// history of one record in a modal
+async function smHistory(entity, key, title) {
+  const rows = await smRpc("sm_master_history_list", { p_entity: entity, p_key: key, p_limit: 100 });
+  const show = (j) => (j ? Object.entries(j).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${v}`).join(", ") : "—");
+  erModal(title, ...table([["When", (r) => fmt(r.at)], ["Change", (r) => r.action], ["Before", (r) => show(r.before)],
+    ["After", (r) => show(r.after)], ["By", (r) => r.actor || "—"], ["Reason / file", (r) => r.reason || r.file_name || "—"]],
+    rows, "No changes recorded."));
+}
+
+// ------------------------------------------------------------------ page: Customer Master
+async function smCustomersPage() {
+  await smContext();
+  const PAGE = 100;
+  const seg = h("div", { class: "er-seg", role: "group", "aria-label": "Customer status" });
+  const search = h("input", { type: "search", value: smCustQuery, placeholder: "Search code, name, search term, city or country",
+    "aria-label": "Search customers" });
+  const out = h("div", {}), pager = h("div", { class: "actions er-pager" });
+  let debounce = 0;
+  const setSeg = () => { for (const b of seg.children) b.classList.toggle("on", b.dataset.v === smCustStatus); };
+  async function load() {
+    out.replaceChildren(h("div", { class: "empty", text: "Loading…" }));
+    const res = await smRpc("sm_customers_search", { p_query: smCustQuery || null, p_status: smCustStatus, p_limit: PAGE, p_offset: smCustPage * PAGE });
+    const cols = [["Customer", (c) => smCode(c.customer_code)], ["Name", (c) => h("div", {}, c.name1 || "—", c.name2 ? h("div", { class: "muted", text: c.name2 }) : null)],
+      ["Search term", (c) => c.search_term || "—"], ["City", (c) => c.city || "—"], ["C/R", (c) => smCode(c.sap_cr_code)],
+      ["Country", (c) => c.country || "—"], ["Status", (c) => smBadge(c.enrichment_status)], ["Source", (c) => SM_SOURCE[c.source] || c.source],
+      ["", (c) => h("div", { class: "actions" },
+        h("button", { class: "small secondary", text: "History", onclick: () => smHistory("customer", c.customer_code, `History: ${c.customer_code}`) }),
+        smCtx.can_edit ? h("button", { class: "small secondary", text: "Edit", onclick: () => smCustomerForm(c, refresh) }) : null)]];
+    out.replaceChildren(...table(cols, res.rows, smCustQuery ? "No customers match the search." : "No customers yet."));
+    const from = res.total ? smCustPage * PAGE + 1 : 0, to = Math.min(res.total, (smCustPage + 1) * PAGE);
+    pager.replaceChildren(h("span", { class: "muted", text: `${erNum(from)}-${erNum(to)} of ${erNum(res.total)}` }),
+      h("button", { class: "small secondary", text: "Previous", disabled: smCustPage === 0, onclick: () => { smCustPage--; load(); } }),
+      h("button", { class: "small secondary", text: "Next", disabled: to >= res.total, onclick: () => { smCustPage++; load(); } }));
+  }
+  const refresh = () => render();
+  for (const [v, t] of [["all", "All"], ["attention", "Needs attention"], ["complete", "Complete"]]) {
+    seg.append(h("button", { type: "button", class: "small secondary", "data-v": v, text: t, onclick: () => { smCustStatus = v; smCustPage = 0; setSeg(); load(); } }));
+  }
+  setSeg();
+  search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => { smCustQuery = search.value.trim(); smCustPage = 0; load(); }, 300); });
+  await load();
+  const actions = [
+    smCtx.is_admin ? h("button", { class: "secondary", text: "Upload Excel", onclick: () => smImport({
+      title: "Import the Customer Master (Excel)",
+      hint: 'One sheet, first row headed "Customer Code", "Customer Name" and "Country". Codes keep their leading zeros '
+        + "(all-digit codes are stored 10 digits long). Existing customers are never changed; differences are listed. "
+        + "The same file cannot be imported twice.",
+      columns: [["code", ["customer code", "customer", "code"]], ["name", ["customer name", "name", "name 1"]], ["country", ["country"]]],
+      rpc: "sm_customer_import",
+      describe: (p) => [h("p", { text: `${erNum(p.read)} row(s) read.` }),
+        smPlanList("New customers", p.add, (i) => `${i.code} ${i.name}${i.country ? ` (${i.country})` : " (no country)"}`),
+        smPlanList("Already in the master, same", p.same, (i) => i.code),
+        smPlanList("Already in the master, DIFFERENT - not changed", p.different, (i) => `row ${i.row}: ${i.code} file "${i.file_name}" / ${i.file_country || "—"} vs "${i.current_name}" / ${i.current_country || "—"}`, "warn"),
+        smPlanList("Repeated in the file - first row used", p.repeats, (i) => `row ${i.row}: ${i.code}${i.conflict ? " (different values!)" : ""}`, "warn"),
+        smPlanList("Invalid rows - skipped", p.invalid, (i) => `row ${i.row}: ${i.why}`, "warn"),
+        smPlanList("New countries that will be created", p.new_countries, (i) => i)],
+    }, refresh) }) : null,
+    smCtx.can_edit ? h("button", { class: "primary", text: "Add customer", onclick: () => smCustomerForm(null, refresh) }) : null];
+  return { actions, content: [
+    h("div", { class: "kpis" }, erKpi("Customers", erNum(smCtx.customers)), erKpi("Need attention", erNum(smCtx.customers_attention),
+      "No country, or waiting for SAP", smCtx.customers_attention ? "warn" : null), erKpi("C/R mappings", erNum(smCtx.mappings)),
+      erKpi("Countries", erNum(smCtx.countries))),
+    h("section", { class: "card" }, h("div", { class: "er-toolbar" }, seg, search), out, pager)] };
+}
+
+function smCustomerForm(c, reload) {
+  const f = { code: inp(c ? c.customer_code : "", { maxlength: 10, placeholder: "e.g. 1000123", disabled: !!c }),
+              name1: inp(c && c.name1, { maxlength: 120 }), name2: inp(c && c.name2, { maxlength: 120 }),
+              search_term: inp(c && c.search_term, { maxlength: 60 }), street: inp(c && c.street, { maxlength: 120 }),
+              postal_code: inp(c && c.postal_code, { maxlength: 20 }), telephone1: inp(c && c.telephone1, { maxlength: 40 }),
+              city: inp(c && c.city, { maxlength: 60 }), sap_cr_code: inp(c && c.sap_cr_code, { maxlength: 3 }),
+              country: inp(c && c.country, { maxlength: 80, list: "sm-countries" }), reason: inp("", { maxlength: 300 }) };
+  const list = h("datalist", { id: "sm-countries" });
+  smRpc("sm_countries_list").then((rows) => list.replaceChildren(...rows.map((r) => h("option", { value: r.country_name })))).catch(() => {});
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: c ? "Save changes" : "Add customer" });
+  const close = erModal(c ? `Edit customer ${c.customer_code}` : "Add a customer",
+    h("div", { class: "grid-2" }, field("Customer code", f.code), field("Name 1", f.name1), field("Name 2", f.name2),
+      field("Search term", f.search_term), field("Street", f.street), field("Postal code", f.postal_code), field("Telephone 1", f.telephone1),
+      field("City", f.city), field("C/R (SAP country/region code)", f.sap_cr_code), field("Country", f.country, "Empty = from the C/R mapping"),
+      field("Reason (optional)", f.reason)), list,
+    h("p", { class: "hint", text: "All-digit codes are stored 10 digits long (1000123 = 0001000123). A customer is never duplicated." }),
+    err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = ""; ok.disabled = true;
+    const data = Object.fromEntries(["name1", "name2", "search_term", "street", "postal_code", "telephone1", "city", "sap_cr_code", "country"]
+      .map((k) => [k, f[k].value.trim() || null]));
+    try {
+      const res = await smRpc("sm_customer_save", { p_code: f.code.value, p_data: data, p_reason: f.reason.value.trim() || null });
+      close();
+      erToast(res.outcome === "unchanged" ? "Nothing changed." : res.enrichment_status === "needs_country"
+        ? `Customer ${res.customer_code} saved - it still needs a country.` : `Customer ${res.customer_code} saved.`);
+      reload();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; }
+  });
+}
+
+// ------------------------------------------------------------------ page: Country Mapping
+async function smMappingPage() {
+  await smContext();
+  const search = h("input", { type: "search", placeholder: "Search C/R code or country", "aria-label": "Search mappings" });
+  const out = h("div", {});
+  let debounce = 0;
+  const refresh = () => render();
+  async function load() {
+    const rows = await smRpc("sm_map_list", { p_query: search.value.trim() || null });
+    out.replaceChildren(...table([["C/R", (m) => smCode(m.sap_cr_code)], ["Country", (m) => m.country_name], ["Customers", (m) => erNum(m.customers)],
+      ["Source", (m) => SM_SOURCE[m.source] || m.source], ["Updated", (m) => `${erDate(m.updated_at)}${m.updated_by ? ` · ${m.updated_by}` : ""}`],
+      ["", (m) => h("div", { class: "actions" },
+        h("button", { class: "small secondary", text: "History", onclick: () => smHistory("cr_map", m.sap_cr_code, `History: C/R ${m.sap_cr_code}`) }),
+        smCtx.can_edit ? h("button", { class: "small secondary", text: "Change", onclick: () => smMappingForm(m, refresh) }) : null)]],
+      rows, search.value.trim() ? "No mappings match the search." : "No mappings yet - upload the C/R-to-Country Excel."));
+  }
+  search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(load, 300); });
+  await load();
+  const actions = [
+    smCtx.is_admin ? h("button", { class: "secondary", text: "Upload Excel", onclick: () => smImport({
+      title: "Import the C/R-to-Country mapping (Excel)",
+      hint: 'One sheet, first row headed "C/R" and "Country". Existing mappings are never changed by an import; '
+        + "differences are listed. Customers without a country get it from a newly mapped code.",
+      columns: [["code", ["c r", "cr", "country region", "country region code", "county region code", "code"]], ["country", ["country", "country name"]]],
+      rpc: "sm_map_import",
+      describe: (p) => [h("p", { text: `${erNum(p.read)} row(s) read.` }),
+        smPlanList("New mappings", p.add, (i) => `${i.code} → ${i.country}`),
+        smPlanList("Already mapped, same", p.same, (i) => i.code),
+        smPlanList("Already mapped, DIFFERENT - not changed", p.different, (i) => `${i.code}: file ${i.file_country} vs ${i.current_country}`, "warn"),
+        smPlanList("Repeated in the file - first row used", p.repeats, (i) => `row ${i.row}: ${i.code}${i.conflict ? " (different country!)" : ""}`, "warn"),
+        smPlanList("Invalid rows - skipped", p.invalid, (i) => `row ${i.row}: ${i.why}`, "warn"),
+        smPlanList("New countries that will be created", p.new_countries, (i) => i)],
+    }, refresh) }) : null,
+    smCtx.can_edit ? h("button", { class: "primary", text: "Add mapping", onclick: () => smMappingForm(null, refresh) }) : null];
+  return { actions, content: [h("section", { class: "card" }, h("div", { class: "er-toolbar" }, search), out)] };
+}
+
+function smMappingForm(m, reload) {
+  const code = inp(m ? m.sap_cr_code : "", { maxlength: 3, disabled: !!m, placeholder: "e.g. AE" });
+  const country = inp(m ? m.country_name : "", { maxlength: 80, list: "sm-countries" }), reason = inp("", { maxlength: 300 });
+  const list = h("datalist", { id: "sm-countries" });
+  smRpc("sm_countries_list").then((rows) => list.replaceChildren(...rows.map((r) => h("option", { value: r.country_name })))).catch(() => {});
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: "Save" });
+  const close = erModal(m ? `Change C/R ${m.sap_cr_code}` : "Add a C/R mapping",
+    h("div", { class: "grid-2" }, field("C/R code", code), field("Country", country), field("Reason (optional)", reason)), list,
+    h("p", { class: "hint", text: "A new country name creates the country. Customers with this C/R code and no country get it now." }),
+    err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = ""; ok.disabled = true;
+    try {
+      const res = await smRpc("sm_map_set", { p_code: code.value, p_country: country.value, p_reason: reason.value.trim() || null });
+      close();
+      erToast(res.outcome === "unchanged" ? "Nothing changed." : `Mapping saved${res.customers_updated ? ` - ${res.customers_updated} customer(s) got their country` : ""}.`);
+      reload();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; }
+  });
+}
+
+// ------------------------------------------------------------------ page: Export Rates Management
+async function smRatesPage() {
+  await smContext();
+  if (smRateFy === null) smRateFy = smCtx.fy_current;
+  const fySel = sel(String(smRateFy), (smCtx.fy_list || []).map((f) => [String(f.fy), f.label]));
+  const search = h("input", { type: "search", value: smRateQuery, placeholder: "Search customer, country or currency", "aria-label": "Search rates" });
+  const out = h("div", {});
+  let debounce = 0;
+  const refresh = () => load();
+  async function load() {
+    out.replaceChildren(h("div", { class: "empty", text: "Loading…" }));
+    const grid = await smRpc("sm_rates_grid", { p_fy: smRateFy, p_query: smRateQuery || null });
+    const keys = SM_MONTHS.map((_, i) => smMonthKey(smRateFy, i));
+    const monthCell = (g, key) => {
+      const r = g.months[key];
+      const box = h("div", { class: `sm-rate${r ? ` sm-${r.entry_type}` : " sm-empty"}`,
+        title: r ? (r.entry_type === "auto_filled" ? `Filled automatically from ${smMonthLabel(r.filled_from.slice(0, 7))}` : "Entered manually") : "No rate" },
+        h("div", { text: r ? smRate(r.rate_pkr) : "—" }), r && g.currency !== "USD" ? h("div", { class: "muted", text: r.rate_usd ? `$ ${smRate(r.rate_usd, 6)}` : "$ —" }) : null);
+      if (!smCtx.can_rates) return box;
+      // a focusable div, not a <button>: the portal's global button styles would paint the cell as a primary button
+      const open = () => smRateForm({ customer_code: g.customer_code, customer_name: g.customer_name, currency: g.currency, month: key, cur: r }, refresh);
+      return h("div", { role: "button", tabindex: "0", class: "sm-cell", "aria-label": `${g.customer_code} ${g.currency} ${smMonthLabel(key)}`,
+        onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } }, box);
+    };
+    const cols = [["Customer", (g) => h("div", {}, smCode(g.customer_code), h("div", { text: g.customer_name || "—" }))], ["Country", (g) => g.country],
+      ["Currency", (g) => h("strong", { text: g.currency })], ...keys.map((k) => [smMonthLabel(k), (g) => monthCell(g, k)]),
+      ["", (g) => h("button", { class: "small secondary", text: "History", onclick: () => smRateHistory(g) })]];
+    out.replaceChildren(...table(cols, grid, smRateQuery ? "No rates match the search." : `No export rates for ${bahFyLabel()} yet.`));
+  }
+  const bahFyLabel = () => ((smCtx.fy_list || []).find((f) => f.fy === smRateFy) || {}).label || `FY ${smRateFy}`;
+  fySel.addEventListener("change", () => { smRateFy = Number(fySel.value); load(); });
+  search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => { smRateQuery = search.value.trim(); load(); }, 300); });
+  await load();
+  return { actions: [smCtx.can_rates ? h("button", { class: "primary", text: "Add rate", onclick: () => smRateForm(null, refresh) }) : null],
+    content: [h("section", { class: "card" },
+      h("div", { class: "er-toolbar" }, field("Financial year", fySel), search),
+      h("p", { class: "hint", text: "PKR per 1 unit of the currency (and USD per 1 unit for other currencies). Entering a month fills the "
+        + "later months of the financial year that are empty or filled automatically (shown in italics), up to the next manually entered "
+        + "month. Changing an automatically filled month changes only that month." }), out)] };
+}
+
+function smRateForm(pre, reload) {
+  const fy = smRateFy;
+  const code = inp(pre ? pre.customer_code : "", { maxlength: 10, disabled: !!pre, placeholder: "e.g. 1000123" });
+  const who = h("div", { class: "hint", text: pre ? pre.customer_name || "" : "" });
+  const cur = inp(pre ? pre.currency : "USD", { maxlength: 3, disabled: !!pre });
+  const month = sel(pre ? pre.month : smMonthKey(fy, 0), SM_MONTHS.map((_, i) => [smMonthKey(fy, i), smMonthLabel(smMonthKey(fy, i))]));
+  if (pre) month.disabled = true;
+  const pkr = inp(pre && pre.cur ? pre.cur.rate_pkr : "", { type: "number", step: "0.000001", min: "0" });
+  const usd = inp(pre && pre.cur ? pre.cur.rate_usd ?? "" : "", { type: "number", step: "0.00000001", min: "0" });
+  const usdField = field("USD per 1 unit", usd, "Optional for now (decision Q3)");
+  const remarks = inp("", { maxlength: 300, placeholder: "Approval reference or reason" });
+  const syncUsd = () => { usdField.style.display = cur.value.trim().toUpperCase() === "USD" ? "none" : ""; };
+  cur.addEventListener("input", syncUsd); syncUsd();
+  if (!pre) code.addEventListener("change", async () => {
+    who.textContent = "";
+    try {
+      const r = await smRpc("sm_customers_search", { p_query: code.value.trim(), p_status: "all", p_limit: 5, p_offset: 0 });
+      const hit = r.rows.find((c) => c.customer_code.replace(/^0+/, "") === code.value.trim().replace(/^0+/, "").toUpperCase());
+      who.textContent = hit ? `${hit.name1} · ${hit.country || "no country yet"}` : "Not in the Customer Master.";
+    } catch { /* shown on save */ }
+  });
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: "Save rate" });
+  const info = pre && pre.cur ? (pre.cur.entry_type === "auto_filled"
+    ? `This month was filled automatically from ${smMonthLabel(pre.cur.filled_from.slice(0, 7))}. Saving changes ONLY this month.`
+    : "This month was entered manually. Saving also updates the later automatically filled months up to the next manual month.")
+    : "Later months of the financial year that are empty or filled automatically get the same rate, up to the next manual month.";
+  const close = erModal(pre ? `Rate ${pre.currency} · ${smMonthLabel(pre.month)}` : "Add an export rate",
+    h("div", { class: "grid-2" }, h("div", {}, field("Customer code", code), who), field("Currency", cur), field("Month", month),
+      field("PKR per 1 unit", pkr), usdField, field("Remarks (optional)", remarks)),
+    h("p", { class: "hint", text: info }), err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = "";
+    if (!(Number(pkr.value) > 0)) { err.textContent = "Enter the PKR rate."; return; }
+    ok.disabled = true;
+    try {
+      const res = await smRpc("sm_rate_set", { p_customer: code.value, p_currency: cur.value, p_month: `${month.value}-01`,
+        p_rate_pkr: Number(pkr.value), p_rate_usd: usd.value === "" ? null : Number(usd.value), p_remarks: remarks.value.trim() || null });
+      close();
+      erToast(res.outcome === "unchanged" ? "Nothing changed." : `Rate saved${res.filled ? ` - ${res.filled} later month(s) filled` : ""}.`);
+      reload();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; }
+  });
+}
+
+async function smRateHistory(g) {
+  const rows = await smRpc("sm_rate_history", { p_customer: g.customer_code, p_currency: g.currency, p_fy: smRateFy });
+  const label = { created: "Entered", edited: "Changed", auto_filled: "Filled automatically", auto_refilled: "Re-filled automatically" };
+  erModal(`Rate history: ${g.customer_code} · ${g.currency}`, ...table([["When", (r) => fmt(r.at)], ["Month", (r) => smMonthLabel(r.month.slice(0, 7))],
+    ["Change", (r) => label[r.action] || r.action], ["PKR", (r) => `${r.old_rate_pkr === null ? "" : `${smRate(r.old_rate_pkr)} → `}${smRate(r.new_rate_pkr)}`],
+    ["USD", (r) => (g.currency === "USD" ? "1" : `${r.old_rate_usd === null ? "" : `${smRate(r.old_rate_usd, 6)} → `}${smRate(r.new_rate_usd, 6)}`)],
+    ["From month", (r) => (r.source_month ? smMonthLabel(r.source_month.slice(0, 7)) : "—")], ["By", (r) => r.actor || "—"], ["Remarks", (r) => r.remarks || "—"]],
+    rows, "No changes recorded."));
+}
+
+// ------------------------------------------------------------------ page: Sales Access (administrators)
+async function smAccessPage() {
+  const [members, people] = await Promise.all([smRpc("sm_members_list"),
+    api("/profiles?select=id,full_name,email,role,status&order=full_name")]);
+  const reload = () => render();
+  const setRole = async (uid, role, btn) => {
+    btn.disabled = true;
+    try { await smRpc("sm_member_set", { p_user: uid, p_role: role }); reload(); } catch (x) { erToast(x.message); btn.disabled = false; }
+  };
+  const roleOpts = Object.entries(SM_ROLE);
+  const rows = members.map((m) => {
+    const s = sel(m.role, roleOpts);
+    s.addEventListener("change", () => setRole(m.user_id, s.value, s));
+    return { ...m, s };
+  });
+  const candidates = people.filter((p) => p.status === "active" && p.role !== "admin" && !members.some((m) => m.user_id === p.id));
+  const who = sel("", [["", "Choose an employee…"], ...candidates.map((p) => [p.id, `${p.full_name} (${p.email})`])]);
+  const role = sel("viewer", roleOpts);
+  const add = h("button", { class: "primary", text: "Give access" });
+  add.addEventListener("click", () => { if (who.value) setRole(who.value, role.value, add); });
+  return [h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Give access" })),
+      h("div", { class: "er-toolbar" }, field("Employee", who), field("Role", role), add),
+      h("p", { class: "hint", text: "Administrators always have full access. Viewers read; Editors also change customers and the C/R mapping; "
+        + "Rate Managers also enter export rates (and, from Phase 3, resolve rate discrepancies)." })),
+    h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Users with access" })),
+      ...table([["Name", (m) => m.full_name], ["E-mail", (m) => m.email], ["Role", (m) => m.s],
+        ["Changed", (m) => `${erDate(m.updated_at)}${m.updated_by ? ` · ${m.updated_by}` : ""}`],
+        ["", (m) => h("button", { class: "small danger", text: "Remove", onclick: (e) => setRole(m.user_id, null, e.currentTarget) })]],
+        rows, "Nobody has been given access yet."))];
+}
+
+// ------------------------------------------------------------------ menu (me.sm_access set at sign-in)
+const SM_NAV = ["Sales Management & Reporting",
+  ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
+  ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under."],
+  ["sm_rates", "Export Rates Management", "Approved reporting rates per customer, currency and month of the financial year."]];
+const SM_ADMIN_NAV = ["sm_access", "Sales Access", "Who may view, edit or manage rates in Sales Management."];
+function withSalesNav(nav) {
+  if (!me || !me.sm_access) return nav;
+  const section = me.is_admin ? [...SM_NAV, SM_ADMIN_NAV] : SM_NAV;
+  const at = nav.findIndex((n, i) => i > 0 && typeof n === "string");
+  return at < 0 ? [...nav, ...section] : [...nav.slice(0, at), ...section, ...nav.slice(at)];
+}
+const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_rates: smRatesPage };
+const SM_ADMIN_VIEWS = { sm_access: smAccessPage };

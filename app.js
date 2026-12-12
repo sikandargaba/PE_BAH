@@ -239,6 +239,8 @@ async function start() {
   me.full_name = prof.full_name; me.email = prof.email;
   // Expense Review Cockpit menu entry (administrators and the cockpit task's assignees; false before migration 7200)
   me.er_access = await api("/rpc/er_access", { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
+  // Sales Management menu section (administrators and users with a Sales role; false before migration 7400)
+  me.sm_access = await api("/rpc/sm_access", { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
   const reg = await pendingRegistration();                    // invited accounts: name + usage policy first
   if (reg) { renderRegistration(reg); return; }
   tab = me.is_admin ? "admin_dashboard" : "dashboard";        // land on the dashboard for the user's role
@@ -284,7 +286,7 @@ const ICONS = {
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
 };
 const NAV_ICON = { sap_credentials: "key", profile: "user", admin_invitations: "invite", admin_credentials: "key", admin_vms: "server",
-  admin_system: "clock", admin_audit: "shield", expense_review: "review", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
+  admin_system: "clock", admin_audit: "shield", expense_review: "review", sm_customers: "users", sm_mapping: "layers", sm_rates: "activity", sm_access: "shield", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
   admin_people: "users", runner: "runner", admin_runs: "history", runs: "history", reports: "reports", notifications: "mail",
   admin_releases: "releases", admin_runner_mgmt: "runner", admin_settings: "settings" };
 // Trusted Types (CSP require-trusted-types-for 'script'): the ONLY markup this portal ever parses is one of the
@@ -358,14 +360,14 @@ function layout(nav) {
 
 // A view returns either a list of nodes, or { actions: [buttons for the page header], content: [nodes] }.
 async function render() {
-  const nav = withExpenseReviewNav(me.is_admin && typeof ADMIN_TABS !== "undefined" ? ADMIN_TABS : TABS);
+  const nav = withSalesNav(withExpenseReviewNav(me.is_admin && typeof ADMIN_TABS !== "undefined" ? ADMIN_TABS : TABS));
   const items = nav.filter((n) => typeof n !== "string");
   if (!items.some(([k]) => k === tab)) tab = items[0][0];
   const [, title, sub] = items.find(([k]) => k === tab);
   app.replaceChildren(layout(nav));
   const body = h("div", {}, pageHead(title, sub), h("div", { class: "empty", text: "Loading…" }));
   mainArea().append(body);
-  const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]) || (me.er_access && ER_VIEWS[tab]);
+  const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]) || (me.er_access && ER_VIEWS[tab]) || (me.sm_access && SM_VIEWS[tab]) || (me.is_admin && SM_ADMIN_VIEWS[tab]);
   try {
     const out = await view();
     const paged = !Array.isArray(out);

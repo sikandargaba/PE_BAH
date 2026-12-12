@@ -474,3 +474,12 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .er-modal .actions { justify-content: flex-end; margin-top: var(--s4); }
 .er-toast { position: fixed; right: var(--s5); bottom: var(--s5); z-index: 50; background: var(--navy-900); color: #fff; padding: 12px 16px;
   border-radius: var(--r); box-shadow: var(--shadow-lg); font-size: var(--fs); max-width: 420px; }
+
+/* Sales Management - Export Rates grid (sales.js) */
+.sm-cell { all: unset; display: block; cursor: pointer; border-radius: var(--r-sm); }
+.sm-cell:hover .sm-rate, .sm-cell:focus-visible .sm-rate { outline: 2px solid var(--brand); outline-offset: -2px; }
+.sm-rate { min-width: 72px; padding: 4px 6px; border-radius: var(--r-sm); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sm-rate .muted { font-size: var(--fs-xs); }
+.sm-manual { background: var(--surface-2); font-weight: 600; }
+.sm-auto_filled { font-style: italic; color: var(--muted); }
+.sm-empty { color: var(--muted); text-align: center; }
