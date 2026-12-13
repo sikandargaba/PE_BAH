@@ -893,3 +893,76 @@ async function adminRunnerManagement() {
 
 Object.assign(ADMIN_VIEWS, { admin_runner_mgmt: adminRunnerManagement, admin_dynamic: adminDynamicReports, admin_month_end: adminMonthEnd, admin_people: adminPeopleV2, admin_invitations: adminInvitations, admin_credentials: adminCredentials,
   admin_vms: adminVms, admin_system: adminSystemJobs, admin_audit: adminAudit });
+
+// ------------------------------------------------------------------ Administration: User & Access Management
+// One place for who can do what in BAH. Each tab reuses the page that already did the job (same queries, same
+// database checks); the two overview tabs only read. Task assignments are still changed on the Tasks page
+// (Automation), which owns schedules and execution.
+let accessTab = "users";
+const ACCESS_TABS = [["users", "Users", () => adminPeopleV2()],
+  ["modules", "Roles & module access", () => accessModules()],
+  ["sales", "Sales access", () => smAccessPage()],
+  ["assignments", "Task & report assignments", () => accessAssignments()]];
+const accessData = () => Promise.all([
+  api("/profiles?select=id,full_name,email,employee_code,role,status&order=full_name"),
+  api("/tasks?select=id,name,description,status,report_kind,assignments(employee_id,status),task_viewers(employee_id,status)&order=name"),
+  typeof smRpc === "undefined" ? Promise.resolve(null) : smRpc("sm_members_list").catch(() => null)]);
+const accessTasksOf = (tasks, uid) => ({
+  assigned: tasks.filter((t) => (t.assignments || []).some((a) => a.employee_id === uid && a.status === "active")),
+  viewing: tasks.filter((t) => (t.task_viewers || []).some((v) => v.employee_id === uid && v.status === "active")) });
+const accessGo = (k) => { tab = k; render(); };
+
+async function accessModules() {
+  const [people, tasks, sm] = await accessData();
+  const smRole = (p) => (p.role === "admin" ? "Full (administrator)" : !sm ? "—"
+    : ((sm.find((m) => m.user_id === p.id) || {}).role ? SM_ROLE[sm.find((m) => m.user_id === p.id).role] || sm.find((m) => m.user_id === p.id).role : "—"));
+  const erTasks = tasks.filter((t) => t.report_kind === "expense_review" && t.status === "active");
+  const er = (p) => (p.role === "admin" ? "Full (administrator)"
+    : erTasks.some((t) => (t.assignments || []).some((a) => a.employee_id === p.id && a.status === "active")) ? "Assigned" : "—");
+  return [h("section", { class: "card" },
+    h("p", { class: "hint", text: "Read-only overview. Change a role or account on the Users tab, Sales Management roles on the Sales access tab, "
+      + "and Expense Review Cockpit access by assigning the cockpit task on the Tasks page (Automation)." }),
+    ...table([["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), h("div", { class: "muted", text: `${p.email} · ${p.employee_code}` }))],
+      ["Account", (p) => badge(p.status)], ["BAH role", (p) => (p.role === "admin" ? "Administrator" : "Employee")],
+      ["Sales Management", smRole], ["Expense Review Cockpit", er],
+      ["Report tasks", (p) => { const x = accessTasksOf(tasks, p.id); return `${x.assigned.length} assigned · ${x.viewing.length} view-only`; }]],
+      people, "No users yet."))];
+}
+
+async function accessAssignments() {
+  const [people, tasks] = await accessData();
+  const list = (ts) => (ts.length ? h("div", {}, ts.map((t) => h("div", { text: `${repName(t)}${t.status !== "active" ? ` (${t.status})` : ""}` }))) : "—");
+  const rows = people.map((p) => ({ ...p, ...accessTasksOf(tasks, p.id) }));
+  return { actions: [h("button", { class: "secondary", text: "Open Tasks", onclick: () => accessGo("admin_tasks") })], content: [
+    h("section", { class: "card" },
+      h("p", { class: "hint", text: "Who runs (assignee) or only sees (view-only) each report task. Assignments are changed on the Tasks page, "
+        + "together with the schedule and e-mail." }),
+      ...table([["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), h("div", { class: "muted", text: p.email }))],
+        ["Account", (p) => badge(p.status)], ["Assigned tasks", (p) => list(p.assigned)], ["View-only tasks", (p) => list(p.viewing)]],
+        rows, "No users yet."))] };
+}
+
+async function adminAccessManagement() {
+  const panel = h("div", { class: "tab-panel", role: "tabpanel" });
+  const bar = h("div", { class: "tabbar", role: "tablist", "aria-label": "User and access management" });
+  let shown = 0;
+  const show = async (key) => {
+    const mine = ++shown;
+    accessTab = key;
+    for (const b of bar.children) { const on = b.dataset.key === key; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
+    panel.replaceChildren(h("div", { class: "empty", text: "Loading…" }));
+    let nodes;
+    try {
+      const out = await ACCESS_TABS.find((t) => t[0] === key)[2]();
+      const paged = !Array.isArray(out), acts = paged ? out.actions || [] : [];
+      nodes = [acts.length ? h("div", { class: "actions tab-actions" }, acts) : null, ...(paged ? out.content : out)].filter(Boolean);
+    } catch (x) { nodes = [h("div", { class: "notice warn", text: x.message })]; }
+    if (mine === shown) panel.replaceChildren(...nodes);          // a later tab click wins
+  };
+  for (const [key, label] of ACCESS_TABS) {
+    bar.append(h("button", { type: "button", class: "secondary tab", role: "tab", "data-key": key, onclick: () => show(key) }, label));
+  }
+  await show(ACCESS_TABS.some((t) => t[0] === accessTab) ? accessTab : "users");
+  return [bar, panel];
+}
+Object.assign(ADMIN_VIEWS, { admin_access: adminAccessManagement });

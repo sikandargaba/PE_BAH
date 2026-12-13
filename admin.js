@@ -1497,13 +1497,13 @@ async function adminReleases() {
 }
 
 const ADMIN_TABS = ["Overview", ["admin_dashboard", "Dashboard", "Finance & Operations - figures from the latest successful Excel of each report."],
+  // Master data and Business operations are inserted here by buildNav (app.js), each item only for users with access.
+  "Administration", ["admin_access", "User & Access Management", "Users, roles, module access (Sales Management, Expense Review) and task/report assignments across BAH."],
   "Automation", ["admin_templates", "Static Reports", "Single SAP report definitions: T-Code, variant and date conditions. Editing creates a new version; existing tasks keep their copy."],
   ["admin_dynamic", "Dynamic Reports", "Multi-source report definitions such as LC Margin Held. Editing creates a new version; tasks choose when to use it."],
-  ["admin_month_end", "Monthly Reporting Workings", "Month-end closing packs: several SAP reports for the previous month, each e-mailed as its own Excel file."],
   ["admin_tasks", "Tasks", "Schedules, assignees and e-mail for static reports, dynamic reports and monthly reporting workings."],
-  "People & access", ["admin_people", "Employees", "Accounts, invitations, registration, SAP user IDs and each employee's runner."],
-  // Invitations, SAP Credentials (status) and System Jobs are no longer in the menu (their views stay defined; the
-  // Employees page covers setup links, deactivation and each employee's SAP password status).
+  // Employees (admin_people) and Sales Access (sm_access) are tabs of User & Access Management now; Invitations,
+  // SAP Credentials (status) and System Jobs are no longer in the menu (their views stay defined).
   "Execution", ["admin_runner_mgmt", "Runner Management", "The shared BAH runner: status, activation and releases, the VM that hosts it, and the runner package."],
   "Monitoring", ["admin_runs", "Execution History", "Every run, including report runs handed over by the local BAH."],
   ["reports", "Reports", "Validated workbooks stored in the cloud."], ["notifications", "E-mail Notifications", "Report e-mails sent by the cloud BAH."],
@@ -1511,5 +1511,7 @@ const ADMIN_TABS = ["Overview", ["admin_dashboard", "Dashboard", "Finance & Oper
   "System", ["admin_settings", "Settings", "Live SAP authorisation and cloud e-mail sending."],
   "My account", ["sap_credentials", "My SAP Credentials", "Save, test, replace or remove the SAP password BAH uses for your reports."],
   ["profile", "My Profile", "Your account details and BAH password."]];
+// Business operations entry for administrators (placed by buildNav in app.js)
+const ADMIN_OPS_NAV = [["admin_month_end", "Monthly Reporting Workings", "Month-end closing packs: several SAP reports for the previous month, each e-mailed as its own Excel file."]];
 const ADMIN_VIEWS = { admin_dashboard: adminDashboard, admin_tasks: adminTasks, admin_templates: adminTemplates, admin_people: adminPeople,
                       admin_settings: adminSettings, admin_runs: adminRuns, admin_releases: adminReleases };

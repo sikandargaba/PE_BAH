@@ -702,12 +702,7 @@ async function editCockpitTask(id) {
   picker.start();
 }
 
-// the menu entry: a section of its own, shown only to users with access (me.er_access, set at sign-in)
-const ER_NAV = ["Expense review", ["expense_review", "Expense Review Cockpit",
+// the menu entry (Business operations, placed by buildNav in app.js), shown only to users with access (me.er_access)
+const ER_OPS_NAV = [["expense_review", "Expense Review Cockpit",
   "ZKSB1 Cost Element / Cost Center combinations checked against the approved whitelist."]];
-function withExpenseReviewNav(nav) {
-  if (!me || !me.er_access) return nav;
-  const at = nav.findIndex((n, i) => i > 0 && typeof n === "string");        // after the first menu section
-  return at < 0 ? [...nav, ...ER_NAV] : [...nav.slice(0, at), ...ER_NAV, ...nav.slice(at)];
-}
 const ER_VIEWS = { expense_review: expenseReviewCockpit };

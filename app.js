@@ -286,7 +286,7 @@ const ICONS = {
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
 };
 const NAV_ICON = { sap_credentials: "key", profile: "user", admin_invitations: "invite", admin_credentials: "key", admin_vms: "server",
-  admin_system: "clock", admin_audit: "shield", expense_review: "review", sm_customers: "users", sm_mapping: "layers", sm_rates: "activity", sm_plan: "dashboard", sm_export: "activity", sm_access: "shield", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
+  admin_system: "clock", admin_audit: "shield", expense_review: "review", sm_customers: "users", sm_mapping: "layers", sm_rates: "activity", sm_plan: "dashboard", sm_export: "activity", sm_access: "shield", admin_access: "users", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
   admin_people: "users", runner: "runner", admin_runs: "history", runs: "history", reports: "reports", notifications: "mail",
   admin_releases: "releases", admin_runner_mgmt: "runner", admin_settings: "settings" };
 // Trusted Types (CSP require-trusted-types-for 'script'): the ONLY markup this portal ever parses is one of the
@@ -358,9 +358,22 @@ function layout(nav) {
   return shell;
 }
 
+// The menu: the role's base list with Master data and Business operations inserted after its first section, each
+// item only for users with access (sm_access / er_access / administrators). Access itself is decided by the database.
+function buildNav() {
+  const base = me.is_admin && typeof ADMIN_TABS !== "undefined" ? ADMIN_TABS : TABS;
+  const has = (v) => typeof v !== "undefined";
+  const master = me.sm_access && has(SM_MASTER_NAV) ? SM_MASTER_NAV : [];
+  const ops = [...(me.sm_access && has(SM_OPS_NAV) ? SM_OPS_NAV : []), ...(me.er_access && has(ER_OPS_NAV) ? ER_OPS_NAV : []),
+               ...(me.is_admin && has(ADMIN_OPS_NAV) ? ADMIN_OPS_NAV : [])];
+  const extra = [...(master.length ? ["Master data", ...master] : []), ...(ops.length ? ["Business operations", ...ops] : [])];
+  const at = base.findIndex((n, i) => i > 0 && typeof n === "string");
+  return at < 0 ? [...base, ...extra] : [...base.slice(0, at), ...extra, ...base.slice(at)];
+}
+
 // A view returns either a list of nodes, or { actions: [buttons for the page header], content: [nodes] }.
 async function render() {
-  const nav = withSalesNav(withExpenseReviewNav(me.is_admin && typeof ADMIN_TABS !== "undefined" ? ADMIN_TABS : TABS));
+  const nav = buildNav();
   const items = nav.filter((n) => typeof n !== "string");
   if (!items.some(([k]) => k === tab)) tab = items[0][0];
   const [, title, sub] = items.find(([k]) => k === tab);

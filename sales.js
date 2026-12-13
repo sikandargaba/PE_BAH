@@ -645,19 +645,14 @@ async function smExportSalesPage() {
 }
 
 // ------------------------------------------------------------------ menu (me.sm_access set at sign-in)
-const SM_NAV = ["Sales Management & Reporting",
+// Master data and Business operations entries, placed by buildNav (app.js). Sales Access is a tab of the
+// administrators' User & Access Management page (admin_ops.js); its view stays admin-only (SM_ADMIN_VIEWS).
+const SM_MASTER_NAV = [
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under."],
   ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
-  ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."],
-  ["sm_export", "Export Sales", "SAP export sales invoices (ZSDCY), loaded daily, and the load history."]];
-const SM_ADMIN_NAV = ["sm_access", "Sales Access", "Who may view, edit or manage rates in Sales Management."];
-function withSalesNav(nav) {
-  if (!me || !me.sm_access) return nav;
-  const section = me.is_admin ? [...SM_NAV, SM_ADMIN_NAV] : SM_NAV;
-  const at = nav.findIndex((n, i) => i > 0 && typeof n === "string");
-  return at < 0 ? [...nav, ...section] : [...nav.slice(0, at), ...section, ...nav.slice(at)];
-}
+  ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
+const SM_OPS_NAV = [["sm_export", "Export Sales", "SAP export sales invoices (ZSDCY), loaded daily, and the load history."]];
 const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
                    sm_export: smExportSalesPage };
 const SM_ADMIN_VIEWS = { sm_access: smAccessPage };
