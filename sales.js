@@ -1,5 +1,7 @@
-// BAH portal - Sales Management & Reporting, Phase 1 (migration 20261212007400) + Phase 2a (migration 20261212007500).
-// Pages: Customer Master - Country Mapping (SAP KNA1 C/R -> country) - Export Rates Management - Baseline & Budget - Sales Access (admins).
+// BAH portal - Sales Management & Reporting, Phase 1 (migration 20261212007400) + Phase 2a (migration 20261212007500)
+// + Phase 2b (migration 20261212007600: the daily Export Sales SAP load).
+// Pages: Customer Master - Country Mapping (SAP KNA1 C/R -> country) - Export Rates Management - Baseline & Budget -
+// Export Sales (SAP lines and load runs) - Sales Access (admins).
 // Shown to BAH administrators and to users given a Sales role (viewer / editor / rate_manager). Everything goes through
 // the bah.sm_* database functions; no table is read directly. All text is set with textContent (h()), never parsed as
 // markup. Loaded after expense_review.js (erModal / erToast / erReadFirstSheet / erCellCode / erDate / erNum) and before
@@ -112,7 +114,11 @@ async function smCustomersPage() {
       h("button", { class: "small secondary", text: "Next", disabled: to >= res.total, onclick: () => { smCustPage++; load(); } }));
   }
   const refresh = () => render();
-  for (const [v, t] of [["all", "All"], ["attention", "Needs attention"], ["complete", "Complete"]]) {
+  const es = await smRpc("sm_es_summary").catch(() => null);           // Phase 2b counts (absent before 7600)
+  const cnt = (n) => (es && n ? ` (${erNum(n)})` : "");
+  for (const [v, t] of [["all", "All"], ["attention", "Needs attention"], ["complete", "Complete"],
+                        ["pending_sap", `Waiting for SAP${cnt(es && es.customers_pending)}`],
+                        ["not_found_in_sap", `Not found in SAP${cnt(es && es.customers_not_found)}`]]) {
     seg.append(h("button", { type: "button", class: "small secondary", "data-v": v, text: t, onclick: () => { smCustStatus = v; smCustPage = 0; setSeg(); load(); } }));
   }
   setSeg();
@@ -139,6 +145,9 @@ async function smCustomersPage() {
     h("div", { class: "kpis" }, erKpi("Customers", erNum(smCtx.customers)), erKpi("Need attention", erNum(smCtx.customers_attention),
       "No country, or waiting for SAP", smCtx.customers_attention ? "warn" : null), erKpi("C/R mappings", erNum(smCtx.mappings)),
       erKpi("Countries", erNum(smCtx.countries))),
+    es && (es.customers_pending || es.customers_not_found) ? h("div", { class: "notice warn", text:
+      `New customer codes from the daily SAP load: ${erNum(es.customers_pending)} waiting for SE16 KNA1 (looked up again every run), `
+      + `${erNum(es.customers_not_found)} not found in SAP KNA1 - complete them with Edit (name and country).` }) : null,
     h("section", { class: "card" }, h("div", { class: "er-toolbar" }, seg, search), out, pager)] };
 }
 
@@ -508,12 +517,140 @@ async function smPlanPage() {
         + "actuals come from SAP (Phase 2b). Budget is monthly per country, in USD; PKR uses the budget rate." })), out] };
 }
 
+// ------------------------------------------------------------------ page: Export Sales (Phase 2b, migration 7600)
+const SM_RUN = { queued: ["Queued", "info"], running: ["Running", "info"], succeeded: ["Succeeded", "ok"],
+                 succeeded_with_warnings: ["Succeeded with warnings", "warn"], failed: ["Failed", "bad"], cancelled: ["Cancelled", ""] };
+const SM_LINE = { present: ["In SAP", "ok"], missing_from_sap: ["Missing from SAP", "bad"] };
+const SM_KNA1 = { pending: "—", not_needed: "Not needed", requested: "Requested", succeeded: "Done", failed: "Failed (warning)" };
+const SM_STEP = { runner: "Picked up by the runner", sap_login: "SAP login", open_tcode: "ZSDCY with variant", enter_dates: "Created On dates",
+                  execute: "Execute (F8)", report_ready: "Report shown", export: "Spreadsheet export", validate: "Column check",
+                  upload: "Lines sent to BAH", customers: "Customer check", kna1: "SE16 KNA1", apply: "Applied in BAH" };
+let smEsState = "present", smEsQuery = "", smEsFrom = "", smEsTo = "", smEsRun = null, smEsPage = 0;
+const smEsBadge = (map, s) => { const [t, c] = map[s] || [s || "—", ""]; return h("span", { class: `badge ${c}`, text: t }); };
+const smNum = (n, d = 2) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US", { maximumFractionDigits: d }));
+
+async function smEsRunDetail(runId) {
+  const d = await smRpc("sm_es_run_detail", { p_run: runId });
+  const steps = table([["Step", (s) => SM_STEP[s.step] || s.step], ["State", (s) => h("span", { class: `badge ${{ done: "ok", failed: "bad",
+      warning: "warn", running: "info" }[s.state] || ""}`, text: s.state })], ["Detail", (s) => s.detail || "—"], ["Time", (s) => fmt(s.updated_at)]],
+    d.steps, "No steps recorded.");
+  erModal(`Export Sales load · ${erDate(d.window_from)} – ${erDate(d.window_to)}`,
+    h("p", {}, smEsBadge(SM_RUN, d.status), d.sap_user ? h("span", { class: "muted", text: `  SAP user ${d.sap_user}` }) : null),
+    d.error_detail ? h("div", { class: "notice bad", text: d.error_detail }) : null,
+    ...(d.warnings || []).map((w) => h("div", { class: "notice warn", text: w })),
+    erDl([["Started", fmt(d.started_at || d.resolved_at)], ["Finished", fmt(d.finished_at)],
+      ["From SAP", `${erNum(d.sap_invoices)} invoice(s), ${erNum(d.sap_lines)} line(s)`], ["New invoices", erNum(d.inserted)], ["Changed", erNum(d.changed)], ["Unchanged", erNum(d.unchanged)],
+      ["Missing from SAP", erNum(d.missing)], ["Back in SAP", erNum(d.reappeared)], ["New customers", erNum(d.new_customers)],
+      ["SE16 KNA1", `${SM_KNA1[d.kna1_status] || d.kna1_status}${d.kna1_requested ? ` (${erNum(d.kna1_requested)} code(s))` : ""}`
+        + (d.kna1_detail ? ` - ${d.kna1_detail}` : "")],
+      ["Customers completed / not found", `${erNum(d.customers_completed)} / ${erNum(d.customers_not_found)}`]]),
+    h("h4", { text: "Steps" }), ...steps);
+}
+
+const SM_FIELD = { billing_date: "Billing date", po_number: "PO number", sold_to: "Sold-to", ship_to: "Ship-to", sdp_name: "SDP name",
+                   currency: "Currency", exch_rate: "SAP rate", lines: "Lines", qty: "Quantity", value: "Bill Total Value",
+                   lines_content: "Line details" };
+async function smEsInvoiceDetail(inv) {
+  const d = await smRpc("sm_es_invoice_detail", { p_invoice: inv.id });
+  const i = d.invoice;
+  const kind = { changed: "Changed in SAP", missing_from_sap: "No longer returned by SAP", reappeared: "Returned by SAP again" };
+  const lineCols = [["#", (l) => l.line_no], ["Material", (l) => h("div", {}, smCode(l.material), h("div", { class: "muted", text: l.material_name || "" }))],
+    ["Batch", (l) => l.batch || "—"], ["Qty", (l) => smNum(l.billing_qty, 3)], ["Net price", (l) => smNum(l.net_price, 6)],
+    ["Bill Total Value", (l) => smNum(l.bill_total_value)],
+    ["Item category", (l) => h("div", {}, l.item_category || "—", h("div", { class: "muted", text: l.item_category_name || "" }))]];
+  const fields = (f) => Object.entries(f || {}).map(([k, [a, b]]) => (k === "lines_content" ? "line details changed"
+    : `${SM_FIELD[k] || k}: ${a ?? "—"} → ${b ?? "—"}`)).join("; ") || "—";
+  erModal(`Invoice ${i.billing_doc} · ${erDate(i.billing_date)}`,
+    h("p", {}, smEsBadge(SM_LINE, i.sap_state)),
+    erDl([["Sold-to", `${i.sold_to || "—"}  ${inv.country ? `(${inv.country})` : ""}`], ["Ship-to", i.ship_to || "—"], ["SDP name", i.sdp_name || "—"],
+      ["PO number", i.po_number || "—"], ["Currency / SAP rate", `${i.currency || "—"} / ${i.exch_rate_text || "—"}`],
+      ["Lines", erNum(i.line_count)], ["Quantity", smNum(i.total_qty, 3)], ["Bill Total Value", smNum(i.total_value)]]),
+    h("h4", { text: "Lines" }), ...table(lineCols, d.lines, "No lines."),
+    h("h4", { text: "History" }), ...table([["When", (r) => fmt(r.at)], ["What", (r) => kind[r.kind] || r.kind], ["Changes", (r) => fields(r.fields)],
+      ["Lines before", (r) => (r.old_lines ? `${r.old_lines.length} line(s), value ${smNum(r.old_lines.reduce((t, l) => t + Number(l.bill_total_value || 0), 0))}` : "—")]],
+      d.history, "No changes since the invoice was first loaded."));
+}
+
+async function smExportSalesPage() {
+  await smContext();
+  const PAGE = 100;
+  const sum = await smRpc("sm_es_summary");
+  const runsOut = h("div", {}), out = h("div", {}), totals = h("div", { class: "muted" }), pager = h("div", { class: "actions er-pager" });
+  const seg = h("div", { class: "er-seg", role: "group", "aria-label": "Invoice state" });
+  const search = h("input", { type: "search", value: smEsQuery, placeholder: "Search invoice (billing document), customer code, name, material or PO",
+    "aria-label": "Search invoices" });
+  const from = inp(smEsFrom, { type: "date", "aria-label": "Billing date from" }), to = inp(smEsTo, { type: "date", "aria-label": "Billing date to" });
+  const runNote = h("div", {});
+  let debounce = 0;
+  const setSeg = () => { for (const b of seg.children) b.classList.toggle("on", b.dataset.v === smEsState); };
+  async function loadRuns() {
+    const runs = await smRpc("sm_es_runs", { p_limit: 30 });
+    runsOut.replaceChildren(...table([["Run", (r) => h("div", {}, fmt(r.resolved_at), h("div", { class: "muted", text: r.kind === "scheduled" ? "Daily schedule" : "Run Now" }))],
+      ["Window (Created On)", (r) => `${erDate(r.window_from)} – ${erDate(r.window_to)}`], ["Status", (r) => smEsBadge(SM_RUN, r.status)],
+      ["Invoices / lines", (r) => (r.sap_invoices === null || r.sap_invoices === undefined ? erNum(r.sap_lines)
+        : `${erNum(r.sap_invoices)} / ${erNum(r.sap_lines)}`)], ["New", (r) => erNum(r.inserted)], ["Changed", (r) => erNum(r.changed)],
+      ["Missing", (r) => erNum(r.missing)], ["New customers", (r) => erNum(r.new_customers)], ["KNA1", (r) => SM_KNA1[r.kna1_status] || r.kna1_status],
+      ["Note", (r) => { const t = r.error_detail || (r.warnings || [])[0] || ""; if (!t) return "—";
+        return h("span", { title: t, text: t.length > 60 ? `${t.slice(0, 57)}…` : t }); }],
+      ["", (r) => h("div", { class: "actions" }, h("button", { class: "small secondary", text: "Details", onclick: () => smEsRunDetail(r.run_id) }),
+        /^succeeded/.test(r.status) && r.sap_lines ? h("button", { class: "small secondary", text: "Invoices", onclick: () => { smEsRun = r; smEsState = "all"; smEsPage = 0; setSeg(); loadLines(); } }) : null)]],
+      runs, "No load has run yet. The task runs daily at 00:00 (Asia/Karachi) or with Run Now."));
+  }
+  async function loadLines() {
+    out.replaceChildren(h("div", { class: "empty", text: "Loading…" }));
+    runNote.replaceChildren(smEsRun ? h("div", { class: "notice info" }, `Showing invoices new, changed or missing in the load of ${fmt(smEsRun.resolved_at)}. `,
+      h("button", { class: "small secondary", text: "Show all invoices", onclick: () => { smEsRun = null; smEsPage = 0; loadLines(); } })) : "");
+    const res = await smRpc("sm_es_invoices", { p_query: smEsQuery || null, p_state: smEsState, p_from: smEsFrom || null, p_to: smEsTo || null,
+      p_run: smEsRun ? smEsRun.run_id : null, p_limit: PAGE, p_offset: smEsPage * PAGE });
+    const cols = [["Billing date", (l) => erDate(l.billing_date)], ["Invoice", (l) => smCode(l.billing_doc)],
+      ["Sold-to", (l) => h("div", {}, smCode(l.sold_to), h("div", { class: "muted", text: l.country || "Unassigned" }))],
+      ["Ship-to", (l) => smCode(l.ship_to)], ["SDP name", (l) => l.sdp_name || "—"], ["PO number", (l) => l.po_number || "—"],
+      ["Lines", (l) => erNum(l.line_count)], ["Cur", (l) => l.currency || "—"], ["Qty", (l) => smNum(l.total_qty, 3)],
+      ["Bill Total Value", (l) => h("strong", { text: smNum(l.total_value) })], ["SAP rate", (l) => l.exch_rate || "—"],
+      ["State", (l) => smEsBadge(SM_LINE, l.sap_state)],
+      ["", (l) => h("button", { class: "small secondary", text: l.changes ? `Lines · history (${l.changes})` : "Lines", onclick: () => smEsInvoiceDetail(l) })]];
+    out.replaceChildren(...table(cols, res.rows, smEsQuery || smEsFrom || smEsTo ? "No invoices match the filter." : "No invoices yet."));
+    totals.replaceChildren(...(res.totals.length ? res.totals.map((t) => h("span", { class: "badge", text:
+      `${t.currency || "no currency"}: ${erNum(t.invoices)} invoice(s), ${erNum(t.lines)} line(s), value ${smNum(t.value)}` })) : []));
+    const a = res.total ? smEsPage * PAGE + 1 : 0, b = Math.min(res.total, (smEsPage + 1) * PAGE);
+    pager.replaceChildren(h("span", { class: "muted", text: `${erNum(a)}-${erNum(b)} of ${erNum(res.total)}` }),
+      h("button", { class: "small secondary", text: "Previous", disabled: smEsPage === 0, onclick: () => { smEsPage--; loadLines(); } }),
+      h("button", { class: "small secondary", text: "Next", disabled: b >= res.total, onclick: () => { smEsPage++; loadLines(); } }));
+  }
+  for (const [v, t] of [["present", "In SAP"], ["missing_from_sap", "Missing from SAP"], ["all", "All"]]) {
+    seg.append(h("button", { type: "button", class: "small secondary", "data-v": v, text: t, onclick: () => { smEsState = v; smEsPage = 0; setSeg(); loadLines(); } }));
+  }
+  setSeg();
+  search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => { smEsQuery = search.value.trim(); smEsPage = 0; loadLines(); }, 300); });
+  for (const [el, set] of [[from, (v) => { smEsFrom = v; }], [to, (v) => { smEsTo = v; }]]) {
+    el.addEventListener("change", () => { set(el.value); smEsPage = 0; loadLines(); });
+  }
+  await Promise.all([loadRuns(), loadLines()]);
+  const last = sum.last_run, task = sum.task;
+  return { actions: [h("button", { class: "secondary", text: "Refresh", onclick: () => { loadRuns(); loadLines(); } })], content: [
+    h("div", { class: "kpis" },
+      erKpi("Load window up to", erDate(sum.window.window_to), `From ${erDate(sum.window.window_from)} (SAP Created On)`),
+      erKpi("Invoices in SAP", erNum(sum.invoices_present), `${erNum(sum.lines_present)} line(s)`),
+      erKpi("Missing from SAP", erNum(sum.invoices_missing), "Invoices kept, never deleted", sum.invoices_missing ? "warn" : null),
+      erKpi("Customers waiting / not found", `${erNum(sum.customers_pending)} / ${erNum(sum.customers_not_found)}`, "See Customer Master",
+        sum.customers_pending || sum.customers_not_found ? "warn" : null),
+      erKpi("Last load", last ? ({ succeeded_with_warnings: "Warnings" }[last.status] || (SM_RUN[last.status] || [last.status])[0]) : "None yet", last ? fmt(last.resolved_at) : (task ? schedText(task.schedule) : "Task not created yet"),
+        last && last.status === "failed" ? "bad" : last && last.status === "succeeded_with_warnings" ? "warn" : null)),
+    h("section", { class: "card" }, h("h3", { text: "Daily SAP loads (ZSDCY /EXP SALES ALL)" }),
+      h("p", { class: "hint", text: "Each load re-reads the whole window from SAP, so edits and cancellations made in SAP are picked up. "
+        + "Invoices (Billing Document = the key) are applied only when the whole load succeeded; a changed invoice gets its lines replaced as a whole; new customer codes are looked up in SE16 KNA1 in the same SAP session." }),
+      runsOut),
+    h("section", { class: "card" }, h("h3", { text: "Export sales invoices (SAP actuals)" }),
+      h("div", { class: "er-toolbar" }, seg, search, field("Billing date from", from), field("to", to)), runNote, totals, out, pager)] };
+}
+
 // ------------------------------------------------------------------ menu (me.sm_access set at sign-in)
 const SM_NAV = ["Sales Management & Reporting",
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under."],
   ["sm_rates", "Export Rates Management", "Approved reporting rates per customer, currency and month of the financial year."],
-  ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
+  ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."],
+  ["sm_export", "Export Sales", "SAP export sales invoices (ZSDCY), loaded daily, and the load history."]];
 const SM_ADMIN_NAV = ["sm_access", "Sales Access", "Who may view, edit or manage rates in Sales Management."];
 function withSalesNav(nav) {
   if (!me || !me.sm_access) return nav;
@@ -521,5 +658,6 @@ function withSalesNav(nav) {
   const at = nav.findIndex((n, i) => i > 0 && typeof n === "string");
   return at < 0 ? [...nav, ...section] : [...nav.slice(0, at), ...section, ...nav.slice(at)];
 }
-const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_rates: smRatesPage, sm_plan: smPlanPage };
+const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
+                   sm_export: smExportSalesPage };
 const SM_ADMIN_VIEWS = { sm_access: smAccessPage };
