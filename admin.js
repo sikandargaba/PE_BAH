@@ -401,12 +401,14 @@ const visibleTask = (id) => !HIDDEN_TASK_IDS.has(id);
 // under Static Reports (bah.report_templates), dynamic reports under Dynamic Reports (bah.dynamic_reports). Each task
 // references exactly one definition of its own type, and the two types are listed and edited separately here.
 // Display labels only (stored report_kind values are unchanged): short enough to keep the Tasks table on one line.
-const REPORT_KIND_LABEL = { dynamic: "Dynamic report", month_end_pack: "Monthly reporting", expense_review: "Expense review" };
+const REPORT_KIND_LABEL = { dynamic: "Dynamic report", month_end_pack: "Monthly reporting", expense_review: "Expense review",
+                            export_sales: "Export Sales" };
 const reportKindTag = (t) => h("span", { class: `badge ${REPORT_KIND_LABEL[t.report_kind] ? "info" : ""}`,
                                          text: REPORT_KIND_LABEL[t.report_kind] || "Static report" });
 const editReport = (t) => t.report_kind === "dynamic" ? editDynamicTask(t.id)
                         : t.report_kind === "month_end_pack" ? editPackTask(t.id)
-                        : t.report_kind === "expense_review" ? editCockpitTask(t.id) : editTask(t.id);
+                        : t.report_kind === "expense_review" ? editCockpitTask(t.id)
+                        : t.report_kind === "export_sales" ? editExportSalesTask(t.id) : editTask(t.id);
 let showInactiveTasks = false;                       // Admin > Tasks: inactive tasks hidden unless ticked
 async function adminTasks() {
   const [allTasks, people] = await Promise.all([
@@ -425,17 +427,22 @@ async function adminTasks() {
   const schedShort = (t) => schedText(firstSchedule(t)).replace(/ Asia\/Karachi/g, "").replace(/ Karachi/g, "");
   const sapText = (t) => t.report_kind === "dynamic" ? dynSourceText((t.task_configs || {}).config)
                        : t.report_kind === "month_end_pack" ? packSourceText((t.task_configs || {}).config)
+                       : t.report_kind === "export_sales" ? esSourceText((t.task_configs || {}).config)
                        : ((t.task_configs || {}).config || {}).tcode || "—";
   // ONE table for static and dynamic report tasks; the Report type column tells them apart.
   const cols = [["Task", (t) => h("strong", { text: t.name })],
     ["Report type", reportKindTag], ["SAP report(s)", sapText],
-    ["Schedule", schedShort], ["On schedule", onSchedule],                // Next run hidden (schedules unchanged)
+    // Export Sales also shows its next run (owner 13-Dec-2026); other tasks keep the schedule only
+    ["Schedule", (t) => t.report_kind === "export_sales" ? h("div", {}, schedShort(t), h("div", { class: "muted", text: `Next: ${esNextRun(t)}` }))
+                                                         : schedShort(t)],
+    ["On schedule", onSchedule],
     ["Type", (t) => targetBadge(t.execution_target)],
     ["Assignments", (t) => { const v = (t.task_viewers || []).filter((x) => x.status === "active");
        return h("div", {}, (t.assignments || []).filter((a) => a.status === "active").map((a) => name(a.employee_id)).join(", ") || "—",
          v.length ? h("div", { class: "muted", title: v.map((x) => name(x.employee_id)).join(", "), text: `${v.length} view-only` }) : null); }],
     ["", (t) => h("div", { class: "actions" },
        h("button", { class: "small", text: "Edit", onclick: () => editReport(t) }),
+       t.report_kind === "export_sales" ? h("button", { class: "small secondary", text: "History", onclick: () => taskDetail(t) }) : null,
        t.report_kind === "dynamic" && t.status === "active" && ((((t.task_configs || {}).config || {}).remarks || {}).enabled === true)
          ? remarksButton(t, () => { tab = "admin_tasks"; render(); }) : null,
        t.report_kind === "expense_review"           // the cockpit runs from its own page (Execute Report), never Run Now
@@ -453,6 +460,83 @@ async function adminTasks() {
                      h("button", { class: "primary", text: "New Static Report Task", onclick: () => editTask(null) }),
                      h("button", { class: "primary", text: "New Dynamic Report Task", onclick: () => editDynamicTask(null) })],
     content: table(cols, tasks, "No tasks yet - create the first one.") };
+}
+
+// ------------------------------------------------------------------ Export Sales task (report_kind 'export_sales')
+// The daily ZSDCY load (Sales module). Its SAP set-up is fixed in task_configs.config and is never edited here; the
+// Tasks page only changes the schedule, assignees, view-only users and the e-mail switches and recipients.
+const esSourceText = (c) => { const x = (c || {}).export_sales || {};
+  return `${x.tcode || "ZSDCY"} ${x.variant || ""}`.trim() + (x.kna1 ? ` + ${x.kna1.tcode || "SE16"} ${x.kna1.table || "KNA1"}` : ""); };
+const esNextRun = (t) => nextRun(t);
+async function editExportSalesTask(id) {
+  const t = (await api(`/tasks?select=*&id=eq.${id}`))[0];
+  const c = (await api(`/task_configs?select=email&task_id=eq.${id}`))[0] || {};
+  const em = { enabled: false, to: [], cc: [], notify_success: true, notify_failure: true, ...(c.email || {}) };
+  const sc = (await api(`/schedules?select=*&task_id=eq.${id}`))[0] || null;
+  const asg = await api(`/assignments?select=id,employee_id,status&task_id=eq.${id}`);
+  const f = {
+    freq: sel(sc && sc.status !== "inactive" ? "daily" : "", [["daily", "Daily"], ["", "No schedule (Run Now only)"]]),
+    time: inp(sc ? sc.run_time.slice(0, 5) : "00:00", { type: "time" }),
+    eon: chk(em.enabled !== false), nsucc: chk(em.notify_success !== false), nfail: chk(em.notify_failure !== false),
+  };
+  const rTo = emailChips(em.to || [], "name@company.com"), rCc = emailChips(em.cc || [], "Add CC");
+  const timeField = field("Time (Asia/Karachi)", f.time, "00:00 loads up to the previous day");
+  const syncSched = () => { timeField.hidden = !f.freq.value; };
+  f.freq.addEventListener("change", syncSched); syncSched();
+  let assignBoxes = [];
+  const save = h("button", { class: "primary", text: "Save changes" });
+  const picker = employeePicker({
+    load: async () => (await api("/profiles?select=id,full_name,email,role,status&order=full_name")).filter((p) => p.status === "active")
+      .map((p) => { const a = asg.find((x) => x.employee_id === p.id); return { p, a, box: { checked: !!(a && a.status === "active") } }; }),
+    onLoaded: (entries) => { assignBoxes = entries; save.disabled = false; }, onChange: () => {} });
+  const viewers = viewersSection(id);
+  const err = h("div", { class: "err" });
+  const form = h("form", { class: "task-form", onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = ""; save.disabled = true;
+    try {
+      const to = rTo.values(), cc = rCc.values();
+      if (rTo.pendingInvalid() || rCc.pendingInvalid()) throw new Error("Correct or remove the invalid e-mail addresses first.");
+      if (f.eon.checked && !to.length) throw new Error("E-mail is enabled - add at least one 'To' recipient.");
+      // e-mail settings only: the SAP set-up (task_configs.config) is not sent, so it stays exactly as it is
+      const email = { ...withoutBcc(em), enabled: f.eon.checked, to, cc, notify_success: f.nsucc.checked, notify_failure: f.nfail.checked };
+      await api(`/task_configs?task_id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ email }) });
+      if (f.freq.value) {
+        await upsert("schedules", { task_id: id, frequency: "daily", run_time: f.time.value || "00:00", timezone: "Asia/Karachi", status: "active",
+          weekday: null, anchor_date: null, month_day: null, last_day_of_month: false }, "task_id");
+      } else if (sc) {
+        await api(`/schedules?task_id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ status: "inactive" }) });
+      }
+      for (const { p, a, box: b } of assignBoxes) {
+        if (b.checked && !a) await api("/assignments", { method: "POST", body: JSON.stringify({ task_id: id, employee_id: p.id, created_by: me.user_id }) });
+        else if (a && b.checked !== (a.status === "active"))
+          await api(`/assignments?id=eq.${a.id}`, { method: "PATCH", body: JSON.stringify({ status: b.checked ? "active" : "inactive" }) });
+      }
+      await viewers.save(id);
+      tab = "admin_tasks"; render();
+    } catch (x) { err.textContent = x.message; }
+    finally { save.disabled = false; }
+  } },
+    pageHead(`Edit task: ${t.name}`, "Daily Export Sales load from SAP (ZSDCY) and the Export Sales e-mail. The SAP set-up is fixed and not changed here."),
+    h("section", { class: "card form-card" }, h("h2", { text: "1. SAP load (read-only)" }),
+      h("p", { text: esSourceText(((await api(`/task_configs?select=config&task_id=eq.${id}`))[0] || {}).config) }),
+      h("p", { class: "hint", text: "Figures, budget and rates are managed under Sales. Load history: Sales › Export Sales, or History on the Tasks page." })),
+    h("section", { class: "card form-card" }, h("h2", { text: "2. Schedule" }),
+      h("div", { class: "grid-3" }, field("Frequency", f.freq), timeField),
+      h("p", { class: "hint", text: `Next run: ${esNextRun({ ...t, schedules: sc ? [sc] : [] })}` })),
+    h("section", { class: "card form-card" }, h("h2", { text: "3. Assigned employees" }), picker.el,
+      h("p", { class: "hint", text: "SAP is accessed with the assigned employee's own saved SAP password." })),
+    viewers.el,
+    h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "4. E-mail" }), h("label", { class: "toggle" }, f.eon, " Send the Export Sales e-mail")),
+      h("div", { class: "grid-1" }, field("To", rTo.el), field("CC", rCc.el)),
+      h("div", { class: "grid-2" }, field("Send the e-mail after a successful load", f.nsucc), field("Send a notice when the load fails", f.nfail)),
+      h("p", { class: "hint", text: "Subject: Export Sales up to <reporting date>. Sent from the BAH mailbox; the content is built by BAH from the loaded figures." })),
+    err,
+    h("div", { class: "sticky-actions" }, h("span", { class: "hint", text: "Changes apply to future runs." }),
+      h("div", { class: "actions" }, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => render() }), save)));
+  mainArea().replaceChildren(form);
+  save.disabled = true;
+  picker.start();
+  viewers.start();
 }
 
 // View-Only users of a task (migration 4300): they see the task and run Excel only with their OWN SAP user; the file is

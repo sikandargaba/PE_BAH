@@ -438,8 +438,10 @@ const TARGETS = { synthetic: ["Synthetic", "info"], fixture: ["Fixture", "warn"]
 const targetBadge = (t) => h("span", { class: `badge ${(TARGETS[t] || ["", ""])[1]}`, text: (TARGETS[t] || [t])[0] });
 
 // Next scheduled run (same rules as the database scheduler, Asia/Karachi = UTC+5, no DST). Live SAP is never scheduled.
+// a task's schedule: PostgREST returns ONE object (schedules.task_id is unique), older callers pass an array
+const firstSched = (t) => (Array.isArray(t.schedules) ? t.schedules[0] : t.schedules) || null;
 function nextRun(t) {
-  const s = (t.schedules || [])[0];
+  const s = firstSched(t);
   if (!s || s.status !== "active" || t.status !== "active" || t.execution_mode === "manual_only") return "Not scheduled";
   const [hh, mm] = s.run_time.split(":").map(Number);
   const now = Date.now(), dayMs = 86400000;
@@ -452,7 +454,7 @@ function nextRun(t) {
       || (s.frequency === "fortnightly" && s.anchor_date && d >= Date.parse(s.anchor_date) && Math.round((d - Date.parse(s.anchor_date)) / dayMs) % 14 === 0)
       || (s.frequency === "monthly" && (s.last_day_of_month ? day.getUTCDate() === last : day.getUTCDate() === Math.min(s.month_day, last)));
     const at = d + (hh * 60 + mm) * 60000 - 5 * 3600000;        // Karachi time -> UTC
-    if (ok && at > now) return fmt(new Date(at).toISOString()) + (t.execution_target === "live_sap" ? " (local BAH)" : "");
+    if (ok && at > now) return fmt(new Date(at).toISOString());           // live SAP runs on the shared BAH runner
   }
   return "—";
 }
@@ -464,7 +466,7 @@ async function taskDetail(t) {
     h("div", { class: "card" }, h("dl", { class: "dl" },
       h("dt", { text: "Status" }), h("dd", {}, badge(t.status)), h("dt", { text: "Type" }), h("dd", {}, targetBadge(t.execution_target)),
       h("dt", { text: "Execution mode" }), h("dd", { text: t.execution_mode.replaceAll("_", " ") }),
-      h("dt", { text: "Schedule" }), h("dd", { text: schedText((t.schedules || [])[0]) }),
+      h("dt", { text: "Schedule" }), h("dd", { text: schedText(firstSched(t)) }),
       h("dt", { text: "Next run" }), h("dd", { text: nextRun(t) }))),
     h("div", { class: "card" }, h("h2", { text: "Execution history" }),
     ...table([["Due", (o) => fmt(o.due_at)], ["Type", (o) => o.kind], ["Status", (o) => badge(o.status)],
@@ -731,7 +733,7 @@ const VIEWS = {
       : ctx.online ? h("div", { class: "notice", text: `Your BAH Runner ${runner.name} is online${runner.live_permitted ? " and allowed to run live SAP reports" : ""}.` })
       : h("div", { class: "notice warn", text: `Your BAH Runner ${runner.name} is offline (last seen ${fmt(runner.last_seen_at)}). Start it with Start BAH Runner to use Run Now.` });
     return [runnerNote, ...table([["Report", (t) => h("div", {}, h("strong", { text: t.description || t.name }), t.description && t.description !== t.name ? h("div", { class: "muted", text: `Task: ${t.name}` }) : null)],
-                  ["Schedule", (t) => schedText((t.schedules || [])[0])],
+                  ["Schedule", (t) => schedText(firstSched(t))],
                   ["Type", (t) => targetBadge(t.execution_target)],          // Next run hidden (schedules unchanged)
                   ["Status", (t) => isViewOnly(t) ? h("div", {}, badge(t.status), " ", h("span", { class: "badge info", text: "View only" })) : badge(t.status)],
                   ["", (t) => runNowCell(t, ctx, open.find((o) => o.task_id === t.id),
