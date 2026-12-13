@@ -1,6 +1,6 @@
 // BAH portal - Sales Management & Reporting, Phase 1 (migration 20261212007400) + Phase 2a (migration 20261212007500)
 // + Phase 2b (migration 20261212007600: the daily Export Sales SAP load).
-// Pages: Customer Master - Country Mapping (SAP KNA1 C/R -> country) - Export Rates Management - Baseline & Budget -
+// Pages: Customer Master - Country Mapping (SAP KNA1 C/R -> country; countries -> cluster) - Cluster Master (8400) - Export Rates Management - Baseline & Budget -
 // Export Sales (SAP lines and load runs) - Sales Access (admins).
 // Shown to BAH administrators and to users given a Sales role (viewer / editor / rate_manager). Everything goes through
 // the bah.sm_* database functions; no table is read directly. All text is set with textContent (h()), never parsed as
@@ -183,7 +183,19 @@ function smCustomerForm(c, reload) {
 }
 
 // ------------------------------------------------------------------ page: Country Mapping
+// Two tabs: "C/R -> Country" (SAP KNA1 code mapping) and "Countries -> Cluster" (migration 8400: one cluster per country).
+let smMapTab = "cr";
 async function smMappingPage() {
+  const seg = h("div", { class: "er-seg", role: "group", "aria-label": "Country Mapping view" });
+  for (const [v, t] of [["cr", "C/R → Country"], ["cluster", "Countries → Cluster"]]) {
+    seg.append(h("button", { type: "button", class: `small secondary${smMapTab === v ? " on" : ""}`, "data-v": v, text: t,
+      onclick: () => { if (smMapTab !== v) { smMapTab = v; render(); } } }));
+  }
+  const out = await (smMapTab === "cluster" ? smCountryClusterView() : smCrMappingView());
+  return { actions: out.actions, content: [h("div", { class: "er-toolbar" }, seg), ...out.content] };
+}
+
+async function smCrMappingView() {
   await smContext();
   const search = h("input", { type: "search", placeholder: "Search C/R code or country", "aria-label": "Search mappings" });
   const out = h("div", {});
@@ -474,6 +486,35 @@ function smPlanImport(kind, fy, cutover, pkrRate, reload) {
   });
 }
 
+// Budget exchange rates (migration 8100): PKR per 1 unit for the financial year, kept by Finance. Used by the Export
+// Sales management e-mail for budget PKR and for non-USD invoices in USD (e.g. EUR x EUR rate / USD rate).
+function smBudgetRatesCard(br, reload) {
+  const edit = (r) => {
+    const cur = inp(r ? r.currency : "", { maxlength: 3, disabled: !!r, placeholder: "e.g. EUR" });
+    const rate = inp(r ? String(r.rate_pkr) : "", { inputmode: "decimal", placeholder: "PKR per 1 unit" }), reason = inp("", { maxlength: 300 });
+    const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: "Save" });
+    const close = erModal(r ? `Budget rate ${r.currency} · ${br.fy_label}` : `Add a budget rate · ${br.fy_label}`,
+      h("div", { class: "grid-2" }, field("Currency", cur), field("PKR per 1 unit", rate), field("Reason (optional)", reason)),
+      h("p", { class: "hint", text: "Changes apply to the next Export Sales e-mail. Every change is kept in the history." }), err, h("div", { class: "actions" }, ok));
+    ok.addEventListener("click", async () => {
+      err.textContent = ""; ok.disabled = true;
+      try {
+        const res = await smRpc("sm_budget_rate_set", { p_fy: br.fy, p_currency: cur.value, p_rate: Number(rate.value.replace(/,/g, "")), p_reason: reason.value.trim() || null });
+        close(); erToast(res === "unchanged" ? "Nothing changed." : "Budget rate saved."); reload();
+      } catch (x) { err.textContent = x.message; ok.disabled = false; }
+    });
+  };
+  const cols = [["Currency", (r) => h("strong", { text: r.currency })], ["PKR per 1 unit", (r) => smRate(r.rate_pkr, 2)],
+    ["USD per 1 unit", (r) => (r.usd_per_unit === null ? "—" : smRate(r.usd_per_unit, 4))],
+    ["Changed", (r) => (r.updated_by ? `${fmt(r.updated_at)} by ${r.updated_by}` : fmt(r.updated_at))]];
+  if (smCtx.can_rates) cols.push(["", (r) => h("button", { class: "secondary", text: "Change", onclick: () => edit(r) })]);
+  return h("section", { class: "card" }, h("h3", { text: `Budget exchange rates · ${br.fy_label}` }),
+    h("p", { class: "hint", text: "Used for budget PKR and to convert non-USD invoices to USD in the Export Sales e-mail (cross rate via USD). "
+      + "Actual PKR always uses the SAP exchange rate of the invoice." }),
+    ...table(cols, br.rates, "No budget rates for this financial year."),
+    smCtx.can_rates ? h("div", { class: "actions" }, h("button", { class: "secondary", text: "Add currency", onclick: () => edit(null) })) : null);
+}
+
 async function smPlanPage() {
   await smContext();
   if (smPlanFy === null) smPlanFy = smCtx.fy_current;
@@ -497,9 +538,11 @@ async function smPlanPage() {
       ["Budget PKR", (r) => smMoney(r.budget_pkr)], ["Actual PKR", (r) => smMoney(r.actual_pkr)]];
     const baseRows = v.baseline.length ? [...v.baseline, { country: "Total", budget_usd: tb("budget_usd"), actual_usd: tb("actual_usd"), budget_pkr: tb("budget_pkr"), actual_pkr: tb("actual_pkr") }] : [];
     const periodTo = v.baseline[0] ? v.baseline[0].period_to : null;
+    const br = await smRpc("sm_budget_rates_list", { p_fy: smPlanFy });
     out.replaceChildren(
       h("div", { class: "grid kpis" }, erKpi("Budget FY (USD)", smMoney(bt)), erKpi("Baseline actual (USD)", smMoney(tb("actual_usd"))),
         erKpi("SAP actuals from", erDate(v.cutover)), erKpi("Budget PKR rate", String(v.pkr_rate))),
+      smBudgetRatesCard(br, load),
       h("section", { class: "card" }, h("h3", { text: `Opening actuals (baseline)${periodTo ? ` up to ${erDate(periodTo)}` : ""}` }),
         h("p", { class: "hint", text: src(v.baseline_batch) }), ...table(baseCols, baseRows, "No baseline for this financial year.")),
       h("section", { class: "card" }, h("h3", { text: "Monthly budget (USD)" }), h("p", { class: "hint", text: src(v.budget_batch) }),
@@ -647,12 +690,92 @@ async function smExportSalesPage() {
 // ------------------------------------------------------------------ menu (me.sm_access set at sign-in)
 // Master data and Business operations entries, placed by buildNav (app.js). Sales Access is a tab of the
 // administrators' User & Access Management page (admin_ops.js); its view stays admin-only (SM_ADMIN_VIEWS).
+// ------------------------------------------------------------------ Countries -> Cluster (tab of Country Mapping)
+async function smCountryClusterView() {
+  await smContext();
+  const search = h("input", { type: "search", placeholder: "Search country, cluster code or name", "aria-label": "Search countries" });
+  const all = h("input", { type: "checkbox", "aria-label": "Show every country" });
+  const out = h("div", {});
+  let debounce = 0, clusters = [];
+  const refresh = () => render();
+  async function load() {
+    const rows = await smRpc("sm_country_clusters_list", { p_query: search.value.trim() || null, p_all: all.checked });
+    out.replaceChildren(...table([["Country", (c) => c.country_name],
+      ["Cluster", (c) => (c.cluster_code ? `${c.cluster_code} · ${c.cluster_name}` : h("span", { class: "muted", text: "No cluster" }))],
+      ["C/R codes", (c) => c.cr_codes || "—"], ["Customers", (c) => erNum(c.customers)],
+      ["", (c) => h("div", { class: "actions" },
+        h("button", { class: "small secondary", text: "History", onclick: () => smHistory("country", c.country_name, `History: ${c.country_name}`) }),
+        smCtx.can_edit ? h("button", { class: "small secondary", text: "Change cluster", onclick: () => smCountryClusterForm(c, clusters, refresh) }) : null)]],
+      rows, search.value.trim() ? "No countries match the search." : "No countries in use yet."));
+  }
+  search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(load, 300); });
+  all.addEventListener("change", load);
+  clusters = (await smRpc("sm_clusters_list")).filter((k) => k.active);
+  await load();
+  return { actions: [], content: [h("section", { class: "card" },
+    h("p", { class: "hint", text: "Each country belongs to at most one cluster. The cluster decides where the country is summed in the cluster-wise Export Sales reporting." }),
+    h("div", { class: "er-toolbar" }, search, h("label", { class: "inline" }, all, " Show every country")), out)] };
+}
+
+function smCountryClusterForm(c, clusters, reload) {
+  const pick = sel(c.cluster_code || "", [["", "No cluster"], ...clusters.map((k) => [k.cluster_code, `${k.cluster_code} · ${k.cluster_name}`])]);
+  const reason = inp("", { maxlength: 300 });
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: "Save" });
+  const close = erModal(`Cluster of ${c.country_name}`, h("div", { class: "grid-2" }, field("Cluster", pick), field("Reason (optional)", reason)),
+    err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = ""; ok.disabled = true;
+    try {
+      const res = await smRpc("sm_country_cluster_set", { p_country: c.country_name, p_cluster_code: pick.value || null, p_reason: reason.value.trim() || null });
+      close(); erToast(res.outcome === "unchanged" ? "Nothing changed." : `${c.country_name}: cluster saved.`); reload();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; }
+  });
+}
+
+// ------------------------------------------------------------------ page: Cluster Master (migration 8400)
+async function smClustersPage() {
+  await smContext();
+  const rows = await smRpc("sm_clusters_list");
+  const refresh = () => render();
+  const content = [h("section", { class: "card" },
+    h("p", { class: "hint", text: "Cluster codes are permanent; names can be changed. Countries are put in a cluster on Country Mapping → Countries → Cluster." }),
+    ...table([["Code", (k) => smCode(k.cluster_code)], ["Name", (k) => k.cluster_name],
+      ["Countries", (k) => h("span", { title: k.country_names || "", text: erNum(k.countries) })], ["Customers", (k) => erNum(k.customers)],
+      ["Country list", (k) => k.country_names || "—"], ["Status", (k) => (k.active ? "Active" : "Inactive")],
+      ["", (k) => h("div", { class: "actions" },
+        h("button", { class: "small secondary", text: "History", onclick: () => smHistory("cluster", k.cluster_code, `History: ${k.cluster_code}`) }),
+        smCtx.is_admin ? h("button", { class: "small secondary", text: "Change", onclick: () => smClusterForm(k, refresh) }) : null)]],
+      rows, "No clusters yet."))];
+  const actions = [smCtx.is_admin ? h("button", { class: "primary", text: "Add cluster", onclick: () => smClusterForm(null, refresh) }) : null];
+  return { actions, content };
+}
+
+function smClusterForm(k, reload) {
+  const name = inp(k ? k.cluster_name : "", { maxlength: 60, placeholder: "e.g. Europe" });
+  const active = sel(k && !k.active ? "0" : "1", [["1", "Active"], ["0", "Inactive"]]);
+  const reason = inp("", { maxlength: 300 });
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: "Save" });
+  const close = erModal(k ? `Change ${k.cluster_code}` : "Add a cluster",
+    h("div", { class: "grid-2" }, field("Name", name), field("Status", active), field("Reason (optional)", reason)),
+    h("p", { class: "hint", text: k ? "The code never changes. A cluster with countries cannot be made inactive." : "The next free code (C05, C06 …) is given." }),
+    err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = ""; ok.disabled = true;
+    try {
+      const res = await smRpc("sm_cluster_save", { p_code: k ? k.cluster_code : null, p_name: name.value, p_active: active.value === "1",
+                                                   p_reason: reason.value.trim() || null });
+      close(); erToast(res.outcome === "unchanged" ? "Nothing changed." : `Cluster ${res.cluster_code} saved.`); reload();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; }
+  });
+}
+
 const SM_MASTER_NAV = [
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
-  ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under."],
+  ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under; the cluster of each country."],
+  ["sm_clusters", "Cluster Master", "Permanent cluster codes (C01, C02 …) and names used for cluster-wise Export Sales reporting."],
   ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
   ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
 const SM_OPS_NAV = [["sm_export", "Export Sales", "SAP export sales invoices (ZSDCY), loaded daily, and the load history."]];
-const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
+const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_clusters: smClustersPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
                    sm_export: smExportSalesPage };
 const SM_ADMIN_VIEWS = { sm_access: smAccessPage };
