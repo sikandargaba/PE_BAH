@@ -245,7 +245,7 @@ async function smRatesPage() {
   await smContext();
   if (smRateFy === null) smRateFy = smCtx.fy_current;
   const fySel = sel(String(smRateFy), (smCtx.fy_list || []).map((f) => [String(f.fy), f.label]));
-  const search = h("input", { type: "search", value: smRateQuery, placeholder: "Search customer, country or currency", "aria-label": "Search rates" });
+  const search = h("input", { type: "search", value: smRateQuery, placeholder: "Search customer, material, country or currency", "aria-label": "Search rates" });
   const out = h("div", {});
   let debounce = 0;
   const refresh = () => load();
@@ -257,14 +257,16 @@ async function smRatesPage() {
       const r = g.months[key];
       const box = h("div", { class: `sm-rate${r ? ` sm-${r.entry_type}` : " sm-empty"}`,
         title: r ? (r.entry_type === "auto_filled" ? `Filled automatically from ${smMonthLabel(r.filled_from.slice(0, 7))}` : "Entered manually") : "No rate" },
-        h("div", { text: r ? smRate(r.rate_pkr) : "—" }), r && g.currency !== "USD" ? h("div", { class: "muted", text: r.rate_usd ? `$ ${smRate(r.rate_usd, 6)}` : "$ —" }) : null);
+        h("div", { text: r ? smRate(r.rate) : "—" }));
       if (!smCtx.can_rates) return box;
       // a focusable div, not a <button>: the portal's global button styles would paint the cell as a primary button
-      const open = () => smRateForm({ customer_code: g.customer_code, customer_name: g.customer_name, currency: g.currency, month: key, cur: r }, refresh);
-      return h("div", { role: "button", tabindex: "0", class: "sm-cell", "aria-label": `${g.customer_code} ${g.currency} ${smMonthLabel(key)}`,
+      const open = () => smRateForm({ customer_code: g.customer_code, customer_name: g.customer_name, material_code: g.material_code,
+        material_name: g.material_name, currency: g.currency, month: key, cur: r }, refresh);
+      return h("div", { role: "button", tabindex: "0", class: "sm-cell", "aria-label": `${g.customer_code} ${g.material_code} ${g.currency} ${smMonthLabel(key)}`,
         onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } }, box);
     };
     const cols = [["Customer", (g) => h("div", {}, smCode(g.customer_code), h("div", { text: g.customer_name || "—" }))], ["Country", (g) => g.country],
+      ["Material", (g) => h("div", {}, smCode(g.material_code), h("div", { text: g.material_name || "—" }))],
       ["Currency", (g) => h("strong", { text: g.currency })], ...keys.map((k) => [smMonthLabel(k), (g) => monthCell(g, k)]),
       ["", (g) => h("button", { class: "small secondary", text: "History", onclick: () => smRateHistory(g) })]];
     out.replaceChildren(...table(cols, grid, smRateQuery ? "No rates match the search." : `No export rates for ${bahFyLabel()} yet.`));
@@ -276,7 +278,7 @@ async function smRatesPage() {
   return { actions: [smCtx.can_rates ? h("button", { class: "primary", text: "Add rate", onclick: () => smRateForm(null, refresh) }) : null],
     content: [h("section", { class: "card" },
       h("div", { class: "er-toolbar" }, field("Financial year", fySel), search),
-      h("p", { class: "hint", text: "PKR per 1 unit of the currency (and USD per 1 unit for other currencies). Entering a month fills the "
+      h("p", { class: "hint", text: "Approved price of 1 unit of the material in the customer's currency. Entering a month fills the "
         + "later months of the financial year that are empty or filled automatically (shown in italics), up to the next manually entered "
         + "month. Changing an automatically filled month changes only that month." }), out)] };
 }
@@ -285,15 +287,13 @@ function smRateForm(pre, reload) {
   const fy = smRateFy;
   const code = inp(pre ? pre.customer_code : "", { maxlength: 10, disabled: !!pre, placeholder: "e.g. 1000123" });
   const who = h("div", { class: "hint", text: pre ? pre.customer_name || "" : "" });
+  const mat = inp(pre ? pre.material_code : "", { maxlength: 40, disabled: !!pre, placeholder: "e.g. 1400000181" });
+  const matName = inp(pre ? pre.material_name || "" : "", { maxlength: 120, placeholder: "Product description" });
   const cur = inp(pre ? pre.currency : "USD", { maxlength: 3, disabled: !!pre });
   const month = sel(pre ? pre.month : smMonthKey(fy, 0), SM_MONTHS.map((_, i) => [smMonthKey(fy, i), smMonthLabel(smMonthKey(fy, i))]));
   if (pre) month.disabled = true;
-  const pkr = inp(pre && pre.cur ? pre.cur.rate_pkr : "", { type: "number", step: "0.000001", min: "0" });
-  const usd = inp(pre && pre.cur ? pre.cur.rate_usd ?? "" : "", { type: "number", step: "0.00000001", min: "0" });
-  const usdField = field("USD per 1 unit", usd, "Optional for now (decision Q3)");
+  const rate = inp(pre && pre.cur ? pre.cur.rate : "", { type: "number", step: "0.000001", min: "0" });
   const remarks = inp("", { maxlength: 300, placeholder: "Approval reference or reason" });
-  const syncUsd = () => { usdField.style.display = cur.value.trim().toUpperCase() === "USD" ? "none" : ""; };
-  cur.addEventListener("input", syncUsd); syncUsd();
   if (!pre) code.addEventListener("change", async () => {
     who.textContent = "";
     try {
@@ -307,17 +307,18 @@ function smRateForm(pre, reload) {
     ? `This month was filled automatically from ${smMonthLabel(pre.cur.filled_from.slice(0, 7))}. Saving changes ONLY this month.`
     : "This month was entered manually. Saving also updates the later automatically filled months up to the next manual month.")
     : "Later months of the financial year that are empty or filled automatically get the same rate, up to the next manual month.";
-  const close = erModal(pre ? `Rate ${pre.currency} · ${smMonthLabel(pre.month)}` : "Add an export rate",
-    h("div", { class: "grid-2" }, h("div", {}, field("Customer code", code), who), field("Currency", cur), field("Month", month),
-      field("PKR per 1 unit", pkr), usdField, field("Remarks (optional)", remarks)),
+  const close = erModal(pre ? `Rate ${pre.material_code} · ${pre.currency} · ${smMonthLabel(pre.month)}` : "Add an export rate",
+    h("div", { class: "grid-2" }, h("div", {}, field("Customer code", code), who), field("Material code", mat), field("Material description", matName),
+      field("Currency", cur), field("Month", month), field("Rate per unit (in the currency)", rate), field("Remarks (optional)", remarks)),
     h("p", { class: "hint", text: info }), err, h("div", { class: "actions" }, ok));
   ok.addEventListener("click", async () => {
     err.textContent = "";
-    if (!(Number(pkr.value) > 0)) { err.textContent = "Enter the PKR rate."; return; }
+    if (!mat.value.trim()) { err.textContent = "Enter the material code."; return; }
+    if (!(Number(rate.value) > 0)) { err.textContent = "Enter the rate."; return; }
     ok.disabled = true;
     try {
-      const res = await smRpc("sm_rate_set", { p_customer: code.value, p_currency: cur.value, p_month: `${month.value}-01`,
-        p_rate_pkr: Number(pkr.value), p_rate_usd: usd.value === "" ? null : Number(usd.value), p_remarks: remarks.value.trim() || null });
+      const res = await smRpc("sm_rate_set", { p_customer: code.value, p_material: mat.value, p_currency: cur.value, p_month: `${month.value}-01`,
+        p_rate: Number(rate.value), p_material_name: matName.value.trim() || null, p_remarks: remarks.value.trim() || null });
       close();
       erToast(res.outcome === "unchanged" ? "Nothing changed." : `Rate saved${res.filled ? ` - ${res.filled} later month(s) filled` : ""}.`);
       reload();
@@ -326,11 +327,10 @@ function smRateForm(pre, reload) {
 }
 
 async function smRateHistory(g) {
-  const rows = await smRpc("sm_rate_history", { p_customer: g.customer_code, p_currency: g.currency, p_fy: smRateFy });
+  const rows = await smRpc("sm_rate_history", { p_customer: g.customer_code, p_material: g.material_code, p_currency: g.currency, p_fy: smRateFy });
   const label = { created: "Entered", edited: "Changed", auto_filled: "Filled automatically", auto_refilled: "Re-filled automatically" };
-  erModal(`Rate history: ${g.customer_code} · ${g.currency}`, ...table([["When", (r) => fmt(r.at)], ["Month", (r) => smMonthLabel(r.month.slice(0, 7))],
-    ["Change", (r) => label[r.action] || r.action], ["PKR", (r) => `${r.old_rate_pkr === null ? "" : `${smRate(r.old_rate_pkr)} → `}${smRate(r.new_rate_pkr)}`],
-    ["USD", (r) => (g.currency === "USD" ? "1" : `${r.old_rate_usd === null ? "" : `${smRate(r.old_rate_usd, 6)} → `}${smRate(r.new_rate_usd, 6)}`)],
+  erModal(`Rate history: ${g.customer_code} · ${g.material_code} · ${g.currency}`, ...table([["When", (r) => fmt(r.at)], ["Month", (r) => smMonthLabel(r.month.slice(0, 7))],
+    ["Change", (r) => label[r.action] || r.action], [g.currency, (r) => `${r.old_rate === null ? "" : `${smRate(r.old_rate)} → `}${smRate(r.new_rate)}`],
     ["From month", (r) => (r.source_month ? smMonthLabel(r.source_month.slice(0, 7)) : "—")], ["By", (r) => r.actor || "—"], ["Remarks", (r) => r.remarks || "—"]],
     rows, "No changes recorded."));
 }
@@ -648,7 +648,7 @@ async function smExportSalesPage() {
 const SM_NAV = ["Sales Management & Reporting",
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under."],
-  ["sm_rates", "Export Rates Management", "Approved reporting rates per customer, currency and month of the financial year."],
+  ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
   ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."],
   ["sm_export", "Export Sales", "SAP export sales invoices (ZSDCY), loaded daily, and the load history."]];
 const SM_ADMIN_NAV = ["sm_access", "Sales Access", "Who may view, edit or manage rates in Sales Management."];
