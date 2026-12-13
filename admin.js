@@ -468,6 +468,10 @@ async function adminTasks() {
 const esSourceText = (c) => { const x = (c || {}).export_sales || {};
   return `${x.tcode || "ZSDCY"} ${x.variant || ""}`.trim() + (x.kna1 ? ` + ${x.kna1.tcode || "SE16"} ${x.kna1.table || "KNA1"}` : ""); };
 const esNextRun = (t) => nextRun(t);
+// Standard body text (same as bah.es_default_body(), migration 8600); a saved body equal to it is stored empty.
+const ES_DEFAULT_BODY = "Dear colleague,\n\nPlease find below the Export Sales Budget vs Actual, country-wise, for FY {fy} up to {reporting_date}.\n\n"
+  + "{report_tables}\n\nRegards,\nPharmEvo Business Automation Hub";
+const ES_PLACEHOLDERS = ["{reporting_date}", "{fy}", "{report_tables}"];
 async function editExportSalesTask(id) {
   const t = (await api(`/tasks?select=*&id=eq.${id}`))[0];
   const c = (await api(`/task_configs?select=email&task_id=eq.${id}`))[0] || {};
@@ -478,7 +482,9 @@ async function editExportSalesTask(id) {
     freq: sel(sc && sc.status !== "inactive" ? "daily" : "", [["daily", "Daily"], ["", "No schedule (Run Now only)"]]),
     time: inp(sc ? sc.run_time.slice(0, 5) : "00:00", { type: "time" }),
     eon: chk(em.enabled !== false), nsucc: chk(em.notify_success !== false), nfail: chk(em.notify_failure !== false),
+    ebody: h("textarea", { class: "email-body", rows: "9", maxlength: "4000" }),
   };
+  f.ebody.value = (em.body || "").trim() ? em.body : ES_DEFAULT_BODY;
   const rTo = emailChips(em.to || [], "name@company.com"), rCc = emailChips(em.cc || [], "Add CC");
   const timeField = field("Time (Asia/Karachi)", f.time, "00:00 loads up to the previous day");
   const syncSched = () => { timeField.hidden = !f.freq.value; };
@@ -498,7 +504,9 @@ async function editExportSalesTask(id) {
       if (rTo.pendingInvalid() || rCc.pendingInvalid()) throw new Error("Correct or remove the invalid e-mail addresses first.");
       if (f.eon.checked && !to.length) throw new Error("E-mail is enabled - add at least one 'To' recipient.");
       // e-mail settings only: the SAP set-up (task_configs.config) is not sent, so it stays exactly as it is
-      const email = { ...withoutBcc(em), enabled: f.eon.checked, to, cc, notify_success: f.nsucc.checked, notify_failure: f.nfail.checked };
+      const bodyText = f.ebody.value.replace(/\r\n/g, "\n").trim();
+      const email = { ...withoutBcc(em), enabled: f.eon.checked, to, cc, notify_success: f.nsucc.checked, notify_failure: f.nfail.checked,
+                      body: bodyText === ES_DEFAULT_BODY ? "" : bodyText };
       await api(`/task_configs?task_id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ email }) });
       if (f.freq.value) {
         await upsert("schedules", { task_id: id, frequency: "daily", run_time: f.time.value || "00:00", timezone: "Asia/Karachi", status: "active",
@@ -528,8 +536,13 @@ async function editExportSalesTask(id) {
     viewers.el,
     h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "4. E-mail" }), h("label", { class: "toggle" }, f.eon, " Send the Export Sales e-mail")),
       h("div", { class: "grid-1" }, field("To", rTo.el), field("CC", rCc.el)),
-      h("div", { class: "grid-2" }, field("Send the e-mail after a successful load", f.nsucc), field("Send a notice when the load fails", f.nfail)),
-      h("p", { class: "hint", text: "Subject: Export Sales up to <reporting date>. Sent from the BAH mailbox; the content is built by BAH from the loaded figures." })),
+      h("p", { class: "hint", text: "Subject: Export Sales up to <reporting date>." }),
+      h("label", { class: "field" }, "Body", placeholderBar(f.ebody, ES_PLACEHOLDERS), f.ebody),
+      h("div", { class: "actions" }, h("button", { type: "button", class: "small secondary", text: "Reset to standard text",
+        onclick: () => { f.ebody.value = ES_DEFAULT_BODY; } })),
+      h("p", { class: "hint", text: "{report_tables} is where BAH puts the cluster summary and the USD and PKR country tables, built from the loaded figures "
+        + "(without it they follow your text). {reporting_date} = e.g. 13-Dec-2026, {fy} = e.g. 2026-27. A failed load sends a short fixed notice instead." }),
+      h("div", { class: "grid-2" }, field("Send the e-mail after a successful load", f.nsucc), field("Send a notice when the load fails", f.nfail))),
     err,
     h("div", { class: "sticky-actions" }, h("span", { class: "hint", text: "Changes apply to future runs." }),
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => render() }), save)));
@@ -682,9 +695,9 @@ function emailChips(initial, placeholder) {
 
 const PLACEHOLDERS = ["{report_name}", "{period_start}", "{period_end}", "{period_month}", "{execution_date}", "{assigned_employee}", "{execution_status}",
                       "{report_row_count}"];   // the report's data rows (no heading, no Total row), e.g. 33
-function placeholderBar(target) {
+function placeholderBar(target, list = PLACEHOLDERS) {
   return h("div", { class: "ph-bar" }, h("span", { class: "hint", text: "Insert:" }),
-    PLACEHOLDERS.map((ph) => h("button", { type: "button", class: /^\{period_/.test(ph) ? "ph ph-period" : "ph", text: ph, onclick: () => {
+    list.map((ph) => h("button", { type: "button", class: /^\{period_/.test(ph) ? "ph ph-period" : "ph", text: ph, onclick: () => {
       const a = target.selectionStart ?? target.value.length, b = target.selectionEnd ?? a;
       target.value = target.value.slice(0, a) + ph + target.value.slice(b); target.focus(); target.selectionStart = target.selectionEnd = a + ph.length;
     } })));
