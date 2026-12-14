@@ -344,7 +344,7 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .dash-bar-val { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; text-align: right; white-space: nowrap; }
 .dash-bar-count { font-size: var(--fs-xs); color: var(--muted); background: var(--surface-2); border-radius: 99px; text-align: center; padding: 1px 0; }
 /* ageing columns */
-.dash-age { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); align-items: end; }
+.dash-age { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s3); align-items: end; }   /* 14-Dec-2026: any number of buckets (now 5) */
 .dash-age-item { text-align: center; min-width: 0; }
 .dash-age-top { font-size: var(--fs-xs); font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dash-age-bar { height: 84px; display: flex; align-items: flex-end; justify-content: center; margin: var(--s1) 0; border-bottom: 1px solid var(--border); }
@@ -352,6 +352,8 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .dash-age-item:nth-child(2) .dash-age-col { background: #4fb6a5; }
 .dash-age-item:nth-child(3) .dash-age-col { background: #e3a13b; }
 .dash-age-item:nth-child(4) .dash-age-col { background: #d9634c; }
+.dash-age-item:nth-child(5) .dash-age-col { background: #a8322a; }
+.dash-age-item:nth-child(6) .dash-age-col { background: var(--faint); }
 .dash-age-label { font-size: var(--fs-sm); color: var(--text-2); font-weight: 600; }
 .dash-age-sub { font-size: var(--fs-xs); color: var(--faint); }
 /* shipment stages */
