@@ -328,6 +328,7 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .dash-kpi-label { font-size: var(--fs-xs); color: var(--muted); font-weight: 550; text-transform: uppercase; letter-spacing: .04em; }
 .dash-kpi-value { font-size: 22px; font-weight: 700; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .dash-kpi-sub { font-size: var(--fs-xs); color: var(--faint); margin-top: 2px; }
+.dash-kpi-amt { font-size: var(--fs-md); font-weight: 650; color: var(--text-2); margin-top: var(--s2); padding-top: var(--s2); border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .dash-block + .dash-block { margin-top: var(--s5); }
 .dash-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); align-items: start; }
 .dash-row > .dash-block + .dash-block { margin-top: 0; }

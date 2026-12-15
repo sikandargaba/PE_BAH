@@ -181,8 +181,10 @@ function reportCard(rep) {
     const card = h("section", { class: "dash-card" },
       h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
       ...bal.map((s) => h("div", { class: "dash-kpis" }, kpiTile(s.measures[0].label, fmtMeasure(s.measures[0], s.total[0]),
-        s.description || "Total Down Payment − Total Invoice (net payable)", "hero"))),
-      h("div", { class: "dash-kpis dash-kpis-4" }, ...cat.cards.map((c) => kpiTile(c.label, num(c.count), cat.unit, c.count ? "" : "zero"))));
+        s.description || "Total Down Payment of all POs", "hero"))),
+      // owner 15-Dec-2026: each card shows the PO count and, when the summary has an amount column, its PKR total
+      h("div", { class: "dash-kpis dash-kpis-4" }, ...cat.cards.map((c) => { const t = kpiTile(c.label, num(c.count), cat.unit, c.count ? "" : "zero");
+        if (typeof c.amount === "number") t.append(h("div", { class: "dash-kpi-amt", text: pkr(c.amount) })); return t; })));
     for (const s of [cat, ...bal]) for (const c of (s.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
     for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
     return card;
