@@ -787,7 +787,7 @@ async function smMaterialsPage() {
     const res = await smRpc("sm_materials_search", { p_query: smMatQuery || null, p_filter: smMatFilter, p_limit: PAGE, p_offset: smMatPage * PAGE });
     const c = res.counts || {};
     kpis.replaceChildren(erKpi("Materials", erNum(c.materials)), erKpi("Brands", erNum(c.brands)),
-      erKpi("Without description", erNum(c.no_description), "Fill with Update descriptions from SAP", c.no_description ? "warn" : null));
+      erKpi("Without description", erNum(c.no_description), "Add with Edit", c.no_description ? "warn" : null));
     out.replaceChildren(...table([["Material No.", (m) => smCode(m.material_no)], ["Material Description", (m) => m.material_description || "—"],
       ["Brand", (m) => h("strong", { text: m.brand })], ["Description from", (m) => SM_DESC_SRC[m.description_source] || "—"],
       ["Updated", (m) => `${erDate(m.updated_at)}${m.updated_by ? ` · ${m.updated_by}` : ""}`],
@@ -807,12 +807,11 @@ async function smMaterialsPage() {
   search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => { smMatQuery = search.value.trim(); smMatPage = 0; load(); }, 300); });
   await load();
   const actions = [smExcelBtn("Material Master", smMaterialsExportRows),
-    smCtx.is_admin ? h("button", { class: "secondary", text: "Update descriptions from SAP", onclick: () => smMaterialsFromSap(refresh) }) : null,
     smCtx.is_admin ? h("button", { class: "secondary", text: "Upload Excel", onclick: () => smImport({
       title: "Import the Material Master (Excel)",
       hint: 'One sheet, first row headed "Material No." and "Brand". Existing materials are never changed; differences are listed. '
-        + "A brand already in the master with other capitals keeps the master's spelling. Descriptions come from SAP "
-        + "(Update descriptions from SAP). The same file cannot be imported twice.",
+        + "A brand already in the master with other capitals keeps the master's spelling. "
+        + "The same file cannot be imported twice.",
       columns: [["code", ["material no", "material", "material number", "material code"]], ["brand", ["brand", "brand name"]]],
       rpc: "sm_material_import",
       describe: (p) => [h("p", { text: `${erNum(p.read)} row(s) read.` }),
@@ -840,7 +839,7 @@ async function smMaterialsExportRows() {
 
 function smMaterialForm(m, reload) {
   const code = inp(m ? m.material_no : "", { maxlength: 40, placeholder: "e.g. 1400000784", disabled: !!m });
-  const desc = inp(m && m.material_description, { maxlength: 120, placeholder: "Empty = filled from SAP" });
+  const desc = inp(m && m.material_description, { maxlength: 120, placeholder: "SAP material description" });
   const brand = inp(m && m.brand, { maxlength: 60, list: "sm-brands" });
   const reason = inp("", { maxlength: 300 });
   const list = h("datalist", { id: "sm-brands" });
@@ -849,7 +848,7 @@ function smMaterialForm(m, reload) {
   const close = erModal(m ? `Edit material ${m.material_no}` : "Add a material",
     h("div", { class: "grid-2" }, field("Material No.", code), field("Brand", brand), field("Material Description", desc),
       field("Reason (optional)", reason)), list,
-    h("p", { class: "hint", text: "A material is never duplicated (leading zeros are ignored). A description typed here is kept when descriptions are updated from SAP." }),
+    h("p", { class: "hint", text: "A material is never duplicated (leading zeros are ignored)." }),
     err, h("div", { class: "actions" }, ok));
   ok.addEventListener("click", async () => {
     err.textContent = ""; ok.disabled = true;
@@ -858,44 +857,6 @@ function smMaterialForm(m, reload) {
         p_brand: brand.value, p_new: !m, p_reason: reason.value.trim() || null });
       close(); erToast(res.outcome === "unchanged" ? "Nothing changed." : `Material ${res.material_no} saved (brand ${res.brand}).`); reload();
     } catch (x) { err.textContent = x.message; ok.disabled = false; }
-  });
-}
-
-// Descriptions from the latest workbook of the SAP task "Material Master Descriptions (MARA)" (SE16 MARA)
-async function smMaterialsFromSap(reload) {
-  const src = await smRpc("sm_material_sap_source");
-  if (!src.report_file_id) {
-    erModal("Update descriptions from SAP", h("p", { text: `No SAP export yet. Open Tasks and press Run Now on "${src.task}" `
-      + "(SE16 MARA: Material and Material Description). When the run has finished, come back here and press Update descriptions from SAP again." }));
-    return;
-  }
-  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: "Update descriptions" });
-  const close = erModal("Update descriptions from SAP",
-    h("p", { text: `Latest SAP export: ${fmt(src.uploaded_at)} · ${erNum(src.rows)} SAP materials (task "${src.task}").` }),
-    h("p", { class: "hint", text: "Only materials in the Material Master are updated; descriptions typed by hand are kept. "
-      + `For newer SAP data, press Run Now on "${src.task}" first.` }), err, h("div", { class: "actions" }, ok));
-  ok.addEventListener("click", async () => {
-    err.textContent = ""; ok.disabled = true; ok.textContent = "Reading the SAP export…";
-    try {
-      const r = await fetch(`${FN}/report-download`, { method: "POST", headers: { apikey: KEY, authorization: `Bearer ${await token()}`,
-        "content-type": "application/json" }, body: JSON.stringify({ report_file_id: src.report_file_id }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.url) throw new Error("The SAP export is not available to you.");
-      const blob = await (await fetch(j.url)).blob();
-      const sheet = await erReadFirstSheet(blob);
-      const head = sheet.find((x) => x.cells.some((c) => smNorm(c) === "material") && x.cells.some((c) => smNorm(c) === "material description"));
-      if (!head) throw new Error('The SAP export has no "Material" and "Material Description" columns.');
-      const ic = head.cells.findIndex((c) => smNorm(c) === "material"), id = head.cells.findIndex((c) => smNorm(c) === "material description");
-      const rows = sheet.filter((x) => x.no > head.no).map((x) => ({ code: erCellCode(x.cells[ic]), description: String(x.cells[id] ?? "").trim() }))
-        .filter((x) => x.code && x.description);
-      if (!rows.length) throw new Error("The SAP export has no materials.");
-      ok.textContent = "Updating…";
-      const res = await smRpc("sm_material_descriptions_apply", { p_rows: rows, p_file_id: src.report_file_id });
-      close();
-      erToast(`${erNum(res.updated)} description(s) updated, ${erNum(res.unchanged)} unchanged, ${erNum(res.manual_kept)} typed by hand kept, `
-        + `${erNum(res.not_in_sap)} not in the SAP export.`);
-      reload();
-    } catch (x) { err.textContent = x.message; ok.disabled = false; ok.textContent = "Update descriptions"; }
   });
 }
 
