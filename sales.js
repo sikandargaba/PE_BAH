@@ -769,6 +769,136 @@ function smClusterForm(k, reload) {
   });
 }
 
+// ------------------------------------------------------------------ page: Material Master (migration 9300)
+// Standalone master (Material No., Material Description, Brand); not used by any report yet.
+let smMatQuery = "", smMatFilter = "all", smMatPage = 0;
+const SM_DESC_SRC = { sap: "SAP", manual: "Manual" };
+async function smMaterialsPage() {
+  await smContext();
+  const PAGE = 100;
+  const seg = h("div", { class: "er-seg", role: "group", "aria-label": "Material filter" });
+  const search = h("input", { type: "search", value: smMatQuery, placeholder: "Search material no., description or brand", "aria-label": "Search materials" });
+  const out = h("div", {}), pager = h("div", { class: "actions er-pager" }), kpis = h("div", { class: "kpis" });
+  let debounce = 0;
+  const refresh = () => render();
+  const setSeg = () => { for (const b of seg.children) b.classList.toggle("on", b.dataset.v === smMatFilter); };
+  async function load() {
+    out.replaceChildren(h("div", { class: "empty", text: "Loading…" }));
+    const res = await smRpc("sm_materials_search", { p_query: smMatQuery || null, p_filter: smMatFilter, p_limit: PAGE, p_offset: smMatPage * PAGE });
+    const c = res.counts || {};
+    kpis.replaceChildren(erKpi("Materials", erNum(c.materials)), erKpi("Brands", erNum(c.brands)),
+      erKpi("Without description", erNum(c.no_description), "Fill with Update descriptions from SAP", c.no_description ? "warn" : null));
+    out.replaceChildren(...table([["Material No.", (m) => smCode(m.material_no)], ["Material Description", (m) => m.material_description || "—"],
+      ["Brand", (m) => h("strong", { text: m.brand })], ["Description from", (m) => SM_DESC_SRC[m.description_source] || "—"],
+      ["Updated", (m) => `${erDate(m.updated_at)}${m.updated_by ? ` · ${m.updated_by}` : ""}`],
+      ["", (m) => h("div", { class: "actions" },
+        h("button", { class: "small secondary", text: "History", onclick: () => smHistory("material", m.material_no, `History: ${m.material_no}`) }),
+        smCtx.can_edit ? h("button", { class: "small secondary", text: "Edit", onclick: () => smMaterialForm(m, refresh) }) : null)]],
+      res.rows, smMatQuery ? "No materials match the search." : "No materials yet."));
+    const from = res.total ? smMatPage * PAGE + 1 : 0, to = Math.min(res.total, (smMatPage + 1) * PAGE);
+    pager.replaceChildren(h("span", { class: "muted", text: `${erNum(from)}-${erNum(to)} of ${erNum(res.total)}` }),
+      h("button", { class: "small secondary", text: "Previous", disabled: smMatPage === 0, onclick: () => { smMatPage--; load(); } }),
+      h("button", { class: "small secondary", text: "Next", disabled: to >= res.total, onclick: () => { smMatPage++; load(); } }));
+  }
+  for (const [v, t] of [["all", "All"], ["no_description", "Without description"]]) {
+    seg.append(h("button", { type: "button", class: "small secondary", "data-v": v, text: t, onclick: () => { smMatFilter = v; smMatPage = 0; setSeg(); load(); } }));
+  }
+  setSeg();
+  search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => { smMatQuery = search.value.trim(); smMatPage = 0; load(); }, 300); });
+  await load();
+  const actions = [smExcelBtn("Material Master", smMaterialsExportRows),
+    smCtx.is_admin ? h("button", { class: "secondary", text: "Update descriptions from SAP", onclick: () => smMaterialsFromSap(refresh) }) : null,
+    smCtx.is_admin ? h("button", { class: "secondary", text: "Upload Excel", onclick: () => smImport({
+      title: "Import the Material Master (Excel)",
+      hint: 'One sheet, first row headed "Material No." and "Brand". Existing materials are never changed; differences are listed. '
+        + "A brand already in the master with other capitals keeps the master's spelling. Descriptions come from SAP "
+        + "(Update descriptions from SAP). The same file cannot be imported twice.",
+      columns: [["code", ["material no", "material", "material number", "material code"]], ["brand", ["brand", "brand name"]]],
+      rpc: "sm_material_import",
+      describe: (p) => [h("p", { text: `${erNum(p.read)} row(s) read.` }),
+        smPlanList("New materials", p.add, (i) => `${i.code} ${i.brand}`),
+        smPlanList("Already in the master, same brand", p.same, (i) => i.code),
+        smPlanList("Already in the master, DIFFERENT brand - not changed", p.different, (i) => `row ${i.row}: ${i.code} file ${i.file_brand} vs ${i.current_brand}`, "warn"),
+        smPlanList("Repeated in the file - first row used", p.repeats, (i) => `row ${i.row}: ${i.code}${i.conflict ? " (different brand!)" : ""}`, "warn"),
+        smPlanList("Brand spelling aligned", p.spelling, (i) => `row ${i.row}: ${i.file} → ${i.used}`, "warn"),
+        smPlanList("Invalid rows - skipped", p.invalid, (i) => `row ${i.row}: ${i.why}`, "warn"),
+        smPlanList("New brands", p.new_brands, (i) => i)],
+    }, refresh) }) : null,
+    smCtx.can_edit ? h("button", { class: "primary", text: "Add material", onclick: () => smMaterialForm(null, refresh) }) : null];
+  return { actions, content: [kpis, h("section", { class: "card" }, h("div", { class: "er-toolbar" }, seg, search), out, pager)] };
+}
+
+async function smMaterialsExportRows() {
+  const all = [];
+  for (let off = 0; ; off += 1000) {
+    const r = await smRpc("sm_materials_search", { p_query: smMatQuery || null, p_filter: smMatFilter, p_limit: 1000, p_offset: off });
+    all.push(...r.rows);
+    if (!r.rows.length || all.length >= r.total) break;
+  }
+  return [["Material No.", "Material Description", "Brand"], ...all.map((m) => [m.material_no, m.material_description || "", m.brand])];
+}
+
+function smMaterialForm(m, reload) {
+  const code = inp(m ? m.material_no : "", { maxlength: 40, placeholder: "e.g. 1400000784", disabled: !!m });
+  const desc = inp(m && m.material_description, { maxlength: 120, placeholder: "Empty = filled from SAP" });
+  const brand = inp(m && m.brand, { maxlength: 60, list: "sm-brands" });
+  const reason = inp("", { maxlength: 300 });
+  const list = h("datalist", { id: "sm-brands" });
+  smRpc("sm_material_brands").then((rows) => list.replaceChildren(...(rows || []).map((b) => h("option", { value: b })))).catch(() => {});
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: m ? "Save changes" : "Add material" });
+  const close = erModal(m ? `Edit material ${m.material_no}` : "Add a material",
+    h("div", { class: "grid-2" }, field("Material No.", code), field("Brand", brand), field("Material Description", desc),
+      field("Reason (optional)", reason)), list,
+    h("p", { class: "hint", text: "A material is never duplicated (leading zeros are ignored). A description typed here is kept when descriptions are updated from SAP." }),
+    err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = ""; ok.disabled = true;
+    try {
+      const res = await smRpc("sm_material_save", { p_material: code.value, p_description: desc.value.trim() || null,
+        p_brand: brand.value, p_new: !m, p_reason: reason.value.trim() || null });
+      close(); erToast(res.outcome === "unchanged" ? "Nothing changed." : `Material ${res.material_no} saved (brand ${res.brand}).`); reload();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; }
+  });
+}
+
+// Descriptions from the latest workbook of the SAP task "Material Master Descriptions (MARA)" (SE16 MARA)
+async function smMaterialsFromSap(reload) {
+  const src = await smRpc("sm_material_sap_source");
+  if (!src.report_file_id) {
+    erModal("Update descriptions from SAP", h("p", { text: `No SAP export yet. Open Tasks and press Run Now on "${src.task}" `
+      + "(SE16 MARA: Material and Material Description). When the run has finished, come back here and press Update descriptions from SAP again." }));
+    return;
+  }
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: "Update descriptions" });
+  const close = erModal("Update descriptions from SAP",
+    h("p", { text: `Latest SAP export: ${fmt(src.uploaded_at)} · ${erNum(src.rows)} SAP materials (task "${src.task}").` }),
+    h("p", { class: "hint", text: "Only materials in the Material Master are updated; descriptions typed by hand are kept. "
+      + `For newer SAP data, press Run Now on "${src.task}" first.` }), err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = ""; ok.disabled = true; ok.textContent = "Reading the SAP export…";
+    try {
+      const r = await fetch(`${FN}/report-download`, { method: "POST", headers: { apikey: KEY, authorization: `Bearer ${await token()}`,
+        "content-type": "application/json" }, body: JSON.stringify({ report_file_id: src.report_file_id }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.url) throw new Error("The SAP export is not available to you.");
+      const blob = await (await fetch(j.url)).blob();
+      const sheet = await erReadFirstSheet(blob);
+      const head = sheet.find((x) => x.cells.some((c) => smNorm(c) === "material") && x.cells.some((c) => smNorm(c) === "material description"));
+      if (!head) throw new Error('The SAP export has no "Material" and "Material Description" columns.');
+      const ic = head.cells.findIndex((c) => smNorm(c) === "material"), id = head.cells.findIndex((c) => smNorm(c) === "material description");
+      const rows = sheet.filter((x) => x.no > head.no).map((x) => ({ code: erCellCode(x.cells[ic]), description: String(x.cells[id] ?? "").trim() }))
+        .filter((x) => x.code && x.description);
+      if (!rows.length) throw new Error("The SAP export has no materials.");
+      ok.textContent = "Updating…";
+      const res = await smRpc("sm_material_descriptions_apply", { p_rows: rows, p_file_id: src.report_file_id });
+      close();
+      erToast(`${erNum(res.updated)} description(s) updated, ${erNum(res.unchanged)} unchanged, ${erNum(res.manual_kept)} typed by hand kept, `
+        + `${erNum(res.not_in_sap)} not in the SAP export.`);
+      reload();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; ok.textContent = "Update descriptions"; }
+  });
+}
+
 // ------------------------------------------------------------------ Export to Excel (all master data pages)
 // Default: every table shown on the page (headed columns only; button columns skipped), stacked in one sheet.
 function smTablesRows(root) {
@@ -810,10 +940,11 @@ async function smCustomersExportRows() {
 const SM_MASTER_NAV = [
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under; the cluster of each country."],
+  ["sm_materials", "Material Master", "Material No., SAP Material Description and Brand. Standalone master, not used in reports yet."],
   ["sm_clusters", "Cluster Master", "Permanent cluster codes (C01, C02 …) and names used for cluster-wise Export Sales reporting."],
   ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
   ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
 const SM_OPS_NAV = [["sm_export", "Export Sales", "SAP export sales invoices (ZSDCY), loaded daily, and the load history."]];
-const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_clusters: smClustersPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
+const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_clusters: smClustersPage, sm_materials: smMaterialsPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
                    sm_export: smExportSalesPage };
 const SM_ADMIN_VIEWS = { sm_access: smAccessPage };
