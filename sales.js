@@ -124,7 +124,7 @@ async function smCustomersPage() {
   setSeg();
   search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => { smCustQuery = search.value.trim(); smCustPage = 0; load(); }, 300); });
   await load();
-  const actions = [
+  const actions = [smExcelBtn("Customer Master", smCustomersExportRows),
     smCtx.is_admin ? h("button", { class: "secondary", text: "Upload Excel", onclick: () => smImport({
       title: "Import the Customer Master (Excel)",
       hint: 'One sheet, first row headed "Customer Code", "Customer Name" and "Country". Codes keep their leading zeros '
@@ -192,7 +192,7 @@ async function smMappingPage() {
       onclick: () => { if (smMapTab !== v) { smMapTab = v; render(); } } }));
   }
   const out = await (smMapTab === "cluster" ? smCountryClusterView() : smCrMappingView());
-  return { actions: out.actions, content: [h("div", { class: "er-toolbar" }, seg), ...out.content] };
+  return { actions: [smExcelBtn(smMapTab === "cluster" ? "Countries to Cluster" : "Country Mapping"), ...(out.actions || [])], content: [h("div", { class: "er-toolbar" }, seg), ...out.content] };
 }
 
 async function smCrMappingView() {
@@ -287,7 +287,7 @@ async function smRatesPage() {
   fySel.addEventListener("change", () => { smRateFy = Number(fySel.value); load(); });
   search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => { smRateQuery = search.value.trim(); load(); }, 300); });
   await load();
-  return { actions: [smCtx.can_rates ? h("button", { class: "primary", text: "Add rate", onclick: () => smRateForm(null, refresh) }) : null],
+  return { actions: [smExcelBtn(`Export Rates ${bahFyLabel()}`), smCtx.can_rates ? h("button", { class: "primary", text: "Add rate", onclick: () => smRateForm(null, refresh) }) : null],
     content: [h("section", { class: "card" },
       h("div", { class: "er-toolbar" }, field("Financial year", fySel), search),
       h("p", { class: "hint", text: "Approved price of 1 unit of the material in the customer's currency. Entering a month fills the "
@@ -553,8 +553,8 @@ async function smPlanPage() {
   fySel.addEventListener("change", () => { smPlanFy = Number(fySel.value); load(); });
   await load();
   const up = (kind) => smPlanImport(kind, smPlanFy, v.cutover, Number(v.pkr_rate), load);
-  return { actions: smCtx.is_admin ? [h("button", { class: "secondary", text: "Upload baseline", onclick: () => up("baseline") }),
-      h("button", { class: "primary", text: "Upload budget", onclick: () => up("budget") })] : [],
+  return { actions: [smExcelBtn("Baseline and Budget"), ...(smCtx.is_admin ? [h("button", { class: "secondary", text: "Upload baseline", onclick: () => up("baseline") }),
+      h("button", { class: "primary", text: "Upload budget", onclick: () => up("budget") })] : [])],
     content: [h("section", { class: "card" }, h("div", { class: "er-toolbar" }, field("Financial year", fySel)),
       h("p", { class: "hint", text: "Before SAP data starts, actuals come from the baseline file (one year-to-date figure per country). From that date on, "
         + "actuals come from SAP (Phase 2b). Budget is monthly per country, in USD; PKR uses the budget rate." })), out] };
@@ -746,7 +746,7 @@ async function smClustersPage() {
         h("button", { class: "small secondary", text: "History", onclick: () => smHistory("cluster", k.cluster_code, `History: ${k.cluster_code}`) }),
         smCtx.is_admin ? h("button", { class: "small secondary", text: "Change", onclick: () => smClusterForm(k, refresh) }) : null)]],
       rows, "No clusters yet."))];
-  const actions = [smCtx.is_admin ? h("button", { class: "primary", text: "Add cluster", onclick: () => smClusterForm(null, refresh) }) : null];
+  const actions = [smExcelBtn("Cluster Master"), smCtx.is_admin ? h("button", { class: "primary", text: "Add cluster", onclick: () => smClusterForm(null, refresh) }) : null];
   return { actions, content };
 }
 
@@ -769,6 +769,44 @@ function smClusterForm(k, reload) {
   });
 }
 
+// ------------------------------------------------------------------ Export to Excel (all master data pages)
+// Default: every table shown on the page (headed columns only; button columns skipped), stacked in one sheet.
+function smTablesRows(root) {
+  const rows = [];
+  const txt = (el) => (el.innerText || el.textContent || "").replace(/\s*\n\s*/g, " ").trim();
+  for (const t of (root ? root.querySelectorAll("table") : [])) {
+    const ths = [...t.querySelectorAll("thead th")];
+    const keep = ths.map((th, i) => (txt(th) ? i : -1)).filter((i) => i >= 0);
+    const card = t.closest("section"), title = card && card.querySelector("h3");
+    if (rows.length) rows.push([]);
+    if (title && rows.length) rows.push([txt(title)]);
+    rows.push(keep.map((i) => txt(ths[i])));
+    for (const tr of t.querySelectorAll("tbody tr")) rows.push(keep.map((i) => (tr.children[i] ? txt(tr.children[i]) : "")));
+  }
+  return rows;
+}
+function smExcelBtn(name, getRows) {
+  const btn = h("button", { class: "secondary", text: "Export to Excel", onclick: async () => {
+    btn.disabled = true;
+    try {
+      const rows = getRows ? await getRows() : smTablesRows(document.getElementById("main"));
+      if (rows.length < 2) { erToast("Nothing to export."); return; }
+      erDownload(erXlsx(name.slice(0, 31), rows[0], rows.slice(1)), `${name.replace(/[^\w-]+/g, "_")}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch (x) { erToast(`Export failed: ${x.message}`); } finally { btn.disabled = false; }
+  } });
+  return btn;
+}
+async function smCustomersExportRows() {
+  const all = [];
+  for (let off = 0; ; off += 500) {
+    const r = await smRpc("sm_customers_search", { p_query: smCustQuery || null, p_status: smCustStatus, p_limit: 500, p_offset: off });
+    all.push(...r.rows);
+    if (!r.rows.length || all.length >= r.total) break;
+  }
+  return [["Customer", "Name", "Name 2", "Search term", "City", "C/R", "Country", "Status", "Source"],
+    ...all.map((c) => [c.customer_code, c.name1 || "", c.name2 || "", c.search_term || "", c.city || "", c.sap_cr_code || "",
+      c.country || "", c.enrichment_status || "", SM_SOURCE[c.source] || c.source || ""])];
+}
 const SM_MASTER_NAV = [
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under; the cluster of each country."],
