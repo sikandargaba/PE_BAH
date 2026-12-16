@@ -28,6 +28,9 @@
 .xp .btn{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:0 14px;height:34px;font-size:12px;font-weight:600}
 .xp .btn:hover{background:var(--hover)}
 .xp .note{margin:14px 0 0;padding:9px 14px;border-radius:8px;background:var(--dnbg);font-size:13px}
+.xp .rep{display:flex;flex-wrap:wrap;gap:10px 44px;margin-top:14px;padding:11px 16px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--bud);border-radius:10px;font-size:12px;color:var(--ink2)}
+.xp .rep div{display:grid;gap:1px}
+.xp .rep b{font-size:15px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .xp .kpis{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin:16px 0 14px}
 .xp .k{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:var(--shadow);min-width:0;display:flex;flex-direction:column}
 .xp .k .t{font-size:12px;color:var(--ink2);min-height:18px}
