@@ -71,6 +71,13 @@ async function adminPeopleV2() {
       if (!reason) return;
       try { await fnPost("admin-set-status", { user_id: p.id, status: to, reason }); render(); } catch (x) { alert(x.message); }
     } });
+  const signOutBtn = (p) => p.id === me.user_id ? null : h("button", { class: "link", text: "sign out all devices", onclick: async () => {   // own devices: My Profile
+    const reason = prompt(`Sign ${p.full_name} out of BAH on all devices? They can sign in again; reports and the runner continue.\nReason (min. 3 characters):`);
+    if (!reason) return;
+    try { const n = await rpc("admin_sign_out_user", { p_user: p.id, p_reason: reason });
+          alert(n ? `${p.full_name} was signed out of ${n} session(s).` : `${p.full_name} was not signed in anywhere.`); }
+    catch (x) { alert(x.message); }
+  } });
   const regCell = (p) => {
     if (invs === null) return "—";                                       // before the update: no registration step
     const v = latestInv(p.id);
@@ -109,7 +116,7 @@ async function adminPeopleV2() {
   };
   return { actions: [showForm], content: [formSlot, ...table([
     ["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), h("div", { class: "muted", text: `${p.email} · ${p.employee_code} · ${p.role}` }))],
-    ["Account", (p) => h("div", {}, badge(p.status), " ", statusBtn(p))],
+    ["Account", (p) => h("div", {}, badge(p.status), " ", statusBtn(p), " ", signOutBtn(p))],
     ["Registration", regCell],
     ["Portal access", (p) => p.id === me.user_id ? h("span", { class: "muted", text: "you" }) : inviteControl(p)],
     ["SAP user", sapCell],

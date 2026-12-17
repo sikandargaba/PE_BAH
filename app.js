@@ -66,19 +66,31 @@ async function token() {
   if (!session) throw new Error("signed out");
   if (Date.now() > session.expires_at - 60000) {
     try { saveSession(await authPost("/token?grant_type=refresh_token", { refresh_token: session.refresh_token })); }
-    catch { signOutLocal(); throw new Error("Session expired - please sign in again"); }
+    catch (x) {
+      if (x instanceof TypeError) throw new Error(OFFLINE);   // no connection: stay signed in
+      signOutLocal(ENDED); throw new Error(ENDED);
+    }
   }
   return session.access_token;
 }
 async function api(path, opts = {}) {
   const r = await fetch(`${REST}${path}`, { ...opts, headers: { apikey: KEY, authorization: `Bearer ${await token()}`,
     "accept-profile": "bah", "content-profile": "bah", "content-type": "application/json", ...(opts.headers || {}) } });
-  if (r.status === 401) { signOutLocal(); throw new Error("Session expired - please sign in again"); }
+  if (r.status === 401) { signOutLocal(ENDED); throw new Error(ENDED); }
   const j = await r.json().catch(() => null);
   if (!r.ok) throw new Error((j && j.message) || `Request failed (${r.status})`);
   return j;
 }
-function signOutLocal() { saveSession(null); me = null; renderLogin(); }
+// Sign-ins end after 12 hours without use, after 7 days, or with "Sign out all devices" (migration 9900).
+const ENDED = "Your session has ended. Please sign in again.";
+const OFFLINE = "BAH could not be reached. Check the connection and try again.";
+function signOutLocal(message) { saveSession(null); me = null; document.querySelectorAll(".overlay").forEach((o) => o.remove()); renderLogin(message); }
+// A session ended elsewhere: the database already refuses it, so pages would only look empty. Checked whenever a page opens.
+async function checkSession() {
+  const mine = session;
+  const c = await api("/rpc/caller_context", { method: "POST", body: "{}" }).catch(() => null);
+  if (c && c.session_current === false && session === mine) signOutLocal(ENDED);
+}
 
 // ------------------------------------------------------------------ screens
 function renderLogin(message) {
@@ -393,6 +405,7 @@ async function render() {
   const body = h("div", {}, pageHead(title, sub), h("div", { class: "empty", text: "Loading…" }));
   mainArea().append(body);
   if (pwa) pwa.pageShown(tab, body);
+  checkSession();
   const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]) || (me.er_access && ER_VIEWS[tab]) || (me.sm_access && SM_VIEWS[tab]) || (me.xp_access && XP_VIEWS[tab]) || (me.is_admin && SM_ADMIN_VIEWS[tab]);
   try {
     const out = await view();
@@ -899,5 +912,5 @@ if (pwa) pwa.init({ signedIn: () => Boolean(session && me), go: (k) => { tab = k
     return;
   }
   try { session = JSON.parse(sessionStorage.getItem("bah") || "null"); } catch { session = null; }
-  if (session) start().catch(() => signOutLocal()); else renderLogin();
+  if (session) start().catch((x) => signOutLocal(x instanceof TypeError ? OFFLINE : x.message)); else renderLogin();
 })();

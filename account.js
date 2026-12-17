@@ -211,6 +211,20 @@ function credentialCard(row) {
 }
 
 // ------------------------------------------------------------------ My Profile
+function signOutEverywhere() {
+  const msg = h("div", { class: "error" });
+  const btn = h("button", { class: "secondary danger", text: "Sign out all devices", onclick: async () => {
+    if (!confirm("Sign out of BAH on every computer and phone, including this one?\n\nScheduled reports and the BAH Runner continue.")) return;
+    btn.disabled = true; msg.textContent = "";
+    try {
+      const r = await fetch(`${AUTH}/logout?scope=global`, { method: "POST", headers: { apikey: KEY, authorization: `Bearer ${await token()}` } });
+      if (!r.ok) throw new Error("The devices could not be signed out. Try again.");
+      signOutLocal("You are signed out on all devices.");
+    } catch (x) { msg.textContent = x instanceof TypeError ? OFFLINE : x.message; btn.disabled = false; }
+  } });
+  return h("div", { class: "card" }, h("h2", { text: "Signed-in devices" }),
+    h("p", { class: "hint", text: "BAH asks you to sign in again after 12 hours without use and after 7 days. If you lost a phone or used a shared computer, sign out everywhere." }), btn, msg);
+}
 async function profilePage() {
   const [prof, reg, creds] = await Promise.all([
     api(`/profiles?select=full_name,email,role,status&id=eq.${me.user_id}`).then((r) => r[0] || {}),
@@ -248,7 +262,7 @@ async function profilePage() {
         ? h("dl", { class: "dl" }, creds.flatMap((c) => [h("dt", { text: c.connection || "SAP" }),
             h("dd", {}, h("span", { class: "mono", text: c.sap_user_id || "not registered" }), " ", credBadge(c.credential_status))]))
         : h("div", { class: "empty", text: "Registered by the BAH administrator." }))),
-    h("div", { class: "card" }, h("h2", { text: "BAH password" }), pwForm)];
+    h("div", { class: "card" }, h("h2", { text: "BAH password" }), pwForm), signOutEverywhere()];
 }
 
 const ACCOUNT_VIEWS = { sap_credentials: sapCredentialsPage, profile: profilePage };
