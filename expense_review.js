@@ -436,6 +436,7 @@ function erXlsx(sheetName, headers, rows) {
 }
 
 function erDownload(blob, name) {
+  if (pwa && pwa.saveBlob(blob, name)) return;             // installed iPhone app: Save / Share
   const url = URL.createObjectURL(blob);
   const a = h("a", { href: url, download: name });
   document.body.append(a); a.click(); a.remove();

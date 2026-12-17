@@ -18,3 +18,13 @@ row-level security. No service-role key, SAP, SMTP or other secrets are, or may 
   (restricts the report-download function to this site).
 
 Sign-up stays disabled and MFA stays off; accounts are created only by the administrator.
+
+## Installable app (PWA, Phase 1)
+- `pwa.js` (install, updates, Back button, iPhone downloads), `pwa.css` (phone menu), `manifest.webmanifest`, `icons/`,
+  `splash/` (iPhone launch images), `sw.js` + `offline.html` + `offline.css`.
+- `sw.js` stores the offline page, its style and one icon. Never add portal scripts, API answers or files to it.
+- Updates: open windows compare the `?v=` numbers in the live `index.html` with their own. **Every deployment must change
+  the `?v=` of each changed file**, otherwise open windows are not told about it. Change `CACHE` in `sw.js` when the offline page or icon changes.
+- A new script must be added to `script-src` in `_headers`. The app works only on bah-portal.netlify.app, not on GitHub Pages.
+- Rollback: deploy the previous version together with this `sw.js` (do not just delete it):
+  `self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.map(c=>caches.delete(c)))).then(()=>self.registration.unregister())));`

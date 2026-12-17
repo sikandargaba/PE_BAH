@@ -9,6 +9,7 @@ const KEY = "sb_publishable_edgku1tj5w_zvD1ZPby5lg_SIg-mE4J";   // public key (i
 const AUTH = `${PROJECT}/auth/v1`, REST = `${PROJECT}/rest/v1`, FN = `${PROJECT}/functions/v1`;
 const app = document.getElementById("app");
 let session = null, me = null, tab = "tasks";
+const pwa = window.BAH_PWA || null;                               // installed-app features (pwa.js); the portal works without it
 const mainArea = () => document.getElementById("main") || app;     // page content (inside the shell)
 
 // ------------------------------------------------------------------ tiny DOM helpers
@@ -245,7 +246,7 @@ async function start() {
   me.xp_access = await api("/rpc/xp_access", { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
   const reg = await pendingRegistration();                    // invited accounts: name + usage policy first
   if (reg) { renderRegistration(reg); return; }
-  tab = me.is_admin ? "admin_dashboard" : "dashboard";        // land on the dashboard for the user's role
+  tab = (pwa && pwa.resumeTab()) || (me.is_admin ? "admin_dashboard" : "dashboard");   // the user's dashboard; after an update the same page
   render();
 }
 
@@ -272,6 +273,9 @@ const ICONS = {
   releases: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+  install: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
   panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
@@ -342,21 +346,27 @@ function layout(nav) {
     h("button", { type: "button", class: "menu-item", onclick: () => {     // administrators: the Runner package tab
       if (me.is_admin && typeof runnerTab !== "undefined") { runnerTab = "package"; go("admin_runner_mgmt"); } else go("runner"); } },
       icon("runner"), "BAH Runner"),
+    pwa ? h("button", { type: "button", class: "menu-item pwa-install", hidden: !pwa.canInstall(), onclick: () => pwa.install() }, icon("install"), "Install BAH") : null,
     h("button", { type: "button", class: "menu-item danger", onclick: signOut }, icon("logout"), "Sign out"));
   const profileBtn = h("button", { type: "button", class: "profile-btn", "aria-haspopup": "menu", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } },
     h("div", { class: "avatar sm", text: initials(me.full_name) }), h("div", { class: "who" }, h("strong", { text: me.full_name }), h("small", { text: ROLE_LABEL() })), icon("chevron"));
   const bell = h("button", { type: "button", class: "icon-btn", title: "E-mail notifications", onclick: () => go("notifications") }, icon("bell"));
-  const header = h("header", { class: "topbar" },
+  const navToggle = h("button", { type: "button", class: "icon-btn nav-toggle", title: "Menu", "aria-label": "Menu", "aria-expanded": "false",
+    onclick: () => navToggle.setAttribute("aria-expanded", String(shell.classList.toggle("nav-open"))) }, icon("menu"));
+  const closeNav = () => { shell.classList.remove("nav-open"); navToggle.setAttribute("aria-expanded", "false"); };
+  shell.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNav(); });
+  const header = h("header", { class: "topbar" }, navToggle,
     h("div", { class: "crumbs" }, section ? h("span", { text: SECTION_LABEL(section) }) : null, section ? h("span", { class: "sep", text: "/" }) : null,
       h("strong", { text: current ? current[1] : "" })),
     h("div", { class: "spacer" }),
     h("span", { class: "env-pill", title: "Cloud BAH portal" }, icon("cloud"), h("span", { text: "Cloud" })),
+    pwa ? h("button", { type: "button", class: "icon-btn app-refresh", title: "Refresh this page", "aria-label": "Refresh this page", onclick: () => pwa.refresh() }, icon("refresh")) : null,
     bell, h("div", { class: "profile" }, profileBtn, menu));
   // failed e-mails in the last 7 days (the database limits employees to their own)
   api(`/notifications?select=id&status=eq.failed&created_at=gte.${new Date(Date.now() - 7 * 86400000).toISOString()}&limit=99`)
     .then((rows) => { if (rows && rows.length) { bell.append(h("span", { class: "dot", text: String(rows.length) })); bell.title = `${rows.length} failed e-mail(s) in the last 7 days`; } })
     .catch(() => {});
-  shell.append(sidebar, h("div", { class: "main-col" }, header, h("main", { id: "main" })));
+  shell.append(sidebar, h("div", { class: "nav-scrim", onclick: closeNav }), h("div", { class: "main-col" }, header, h("main", { id: "main" })));
   return shell;
 }
 
@@ -382,6 +392,7 @@ async function render() {
   app.replaceChildren(layout(nav));
   const body = h("div", {}, pageHead(title, sub), h("div", { class: "empty", text: "Loading…" }));
   mainArea().append(body);
+  if (pwa) pwa.pageShown(tab, body);
   const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]) || (me.er_access && ER_VIEWS[tab]) || (me.sm_access && SM_VIEWS[tab]) || (me.xp_access && XP_VIEWS[tab]) || (me.is_admin && SM_ADMIN_VIEWS[tab]);
   try {
     const out = await view();
@@ -795,7 +806,7 @@ async function releaseDownload(path, btn) {
       body: JSON.stringify({ expiresIn: 300 }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.signedURL) throw new Error("This package is not available for download.");
-    window.location.assign(`${PROJECT}/storage/v1${j.signedURL}`);
+    saveFile(`${PROJECT}/storage/v1${j.signedURL}`, path.split("/").pop());
   } catch (x) { alert(x.message); } finally { btn.disabled = false; }
 }
 const REQUIREMENTS = ["Windows 10 or 11 (64-bit), your normal Windows user (no administrator rights needed)",
@@ -835,6 +846,9 @@ async function runnerPage() {
   ].filter(Boolean) };
 }
 
+// Opens a signed download link; the installed iPhone app offers Save / Share instead (pwa.js).
+const saveFile = (url, name) => (pwa ? pwa.saveUrl(url, name) : window.location.assign(url));
+
 async function download(id, btn) {
   btn.disabled = true;
   try {
@@ -843,9 +857,11 @@ async function download(id, btn) {
                                                      body: JSON.stringify({ report_file_id: id }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.url) throw new Error("This report is not available to you.");
-    window.location.assign(j.url);                      // 5-minute signed link, audited by the database
+    saveFile(j.url, j.file_name);                       // 5-minute signed link, audited by the database
   } catch (x) { alert(x.message); } finally { btn.disabled = false; }
 }
+
+if (pwa) pwa.init({ signedIn: () => Boolean(session && me), go: (k) => { tab = k; render(); } });
 
 // ------------------------------------------------------------------ boot
 (function boot() {

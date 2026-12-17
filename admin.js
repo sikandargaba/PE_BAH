@@ -53,7 +53,7 @@ async function openSourceExcel(taskId, fileId, btn) {
       headers: { apikey: KEY, authorization: `Bearer ${await token()}`, "content-type": "application/json" } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.url) throw new Error("This Excel file is not available to you.");
-    window.location.assign(j.url);                       // 5-minute signed link, audited by the database
+    saveFile(j.url, j.file_name);                        // 5-minute signed link, audited by the database
   } catch (x) { alert(x.message); } finally { btn.disabled = false; }
 }
 // the discreet source line of a card: "Excel 04 Dec, 01:02 · View source Excel"
