@@ -536,6 +536,15 @@ async function editDynamicReport(id) {
   mainArea().replaceChildren(form);
 }
 
+// A web portal report (FTTS) is never linked to the SAP connection: the runner would sign in to the portal with the SAP user
+// (17-Dec-2026). An SAP report keeps the SAP connection, as before.
+async function taskConnection(config, sapConn) {
+  if (((config || {}).dynamic || {}).source_type !== "web_portal") return sapConn.id;
+  const c = (await api("/app_connections?select=id&status=eq.active&connector=eq.web_portal&code=eq.pharmevo_portal"))[0];
+  if (!c) throw new Error("The PharmEvo Portal connection is not active - nothing was saved.");
+  return c.id;
+}
+
 // ---- dynamic report TASK editor (Tasks tab): which dynamic report, its schedule, assignees and e-mail
 async function editDynamicTask(id) {
   const conn = (await api("/app_connections?select=id,code,display_name&status=eq.active&connector=eq.sap_fiori"))[0];
@@ -618,7 +627,7 @@ async function editDynamicTask(id) {
       if (f.eon.checked && !to.length) throw new Error("E-mail is enabled - add at least one 'To' recipient.");
       const keep = !pend && f.def.value === (t.dynamic_report_id || "");
       const row = { name: f.name.value.trim(), description: pend ? dynName(pend) : (config.report_name || t.description || null),
-                    connection_id: conn.id, execution_target: "live_sap", execution_mode: f.mode.value, status: f.status.value,
+                    connection_id: await taskConnection(base, conn), execution_target: "live_sap", execution_mode: f.mode.value, status: f.status.value,
                     template_id: null, template_version: null,
                     dynamic_report_id: pend ? pend.id : keep ? (t.dynamic_report_id || null) : null,
                     dynamic_report_version: pend ? pend.version : keep ? (t.dynamic_report_version || null) : null };

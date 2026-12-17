@@ -958,7 +958,7 @@ async function editTask(id) {
       const keepTpl = !pending && f.tpl.value === (t.template_id || "");
       if (!f.name.value.trim()) throw new Error("Task name is required.");
       const row = { name: f.name.value.trim(), description: reportName() || null,
-                    connection_id: conn.id, execution_target: f.target.value, execution_mode: f.mode.value, status: f.status.value,
+                    connection_id: await taskConnection(config, conn), execution_target: f.target.value, execution_mode: f.mode.value, status: f.status.value,
                     template_id: pending ? pending.id : keepTpl ? (t.template_id || null) : null,
                     template_version: pending ? pending.version : keepTpl ? (t.template_version || null) : null };
       const saved = id ? (await api(`/tasks?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(row), headers: { prefer: "return=representation" } }))[0]
