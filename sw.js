@@ -2,15 +2,16 @@
 // It keeps exactly the three files below. Supabase requests (SAP, FTTS, financial and user data), sign-in, downloads and
 // the portal's own scripts are never answered from, or written to, this cache. Change CACHE when one of the files changes.
 "use strict";
-const CACHE = "bah-offline-1";
+const CACHE = "bah-offline-2";
 const FILES = ["offline.html", "offline.css", "icons/icon-192.png"];
 const urlOf = (f) => new URL(f, self.registration.scope).href;
 
 async function keep(cache, f) {
   const r = await fetch(urlOf(f), { cache: "reload" });
   if (!r.ok) throw new Error(`${f}: ${r.status}`);
-  // a fresh Response: one that was redirected by the host may not answer a page open
-  await cache.put(urlOf(f), new Response(await r.blob(), { headers: { "content-type": r.headers.get("content-type") || "" } }));
+  // a fresh Response (one that was redirected by the host may not answer a page open) with the same security headers
+  const headers = new Headers(r.headers); headers.delete("content-encoding"); headers.delete("content-length");
+  await cache.put(urlOf(f), new Response(await r.blob(), { headers }));
 }
 
 self.addEventListener("install", (e) => {

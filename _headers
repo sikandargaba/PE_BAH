@@ -10,3 +10,5 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), clipboard-read=()
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-origin
+/manifest.webmanifest
+  Content-Type: application/manifest+json
