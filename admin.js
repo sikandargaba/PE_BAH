@@ -1598,7 +1598,7 @@ async function adminReleases() {
 
 const ADMIN_TABS = ["Overview", ["admin_dashboard", "Dashboard", "Finance & Operations - figures from the latest successful Excel of each report."],
   // Master data and Business operations are inserted here by buildNav (app.js), each item only for users with access.
-  "Administration", ["admin_access", "User & Access Management", "Users, roles, module access (Sales Management, Expense Review) and task/report assignments across BAH."],
+  "Administration", ["admin_access", "User & Access Management", "Users, roles, module access (Sales Management, Export Performance, Expense Review) and report assignments across BAH."],
   "Automation", ["admin_templates", "Static Reports", "Single SAP report definitions: T-Code, variant and date conditions. Editing creates a new version; existing tasks keep their copy."],
   ["admin_dynamic", "Dynamic Reports", "Multi-source report definitions such as LC Margin Held. Editing creates a new version; tasks choose when to use it."],
   ["admin_tasks", "Tasks", "Schedules, assignees and e-mail for static reports, dynamic reports and monthly reporting workings."],

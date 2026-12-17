@@ -895,51 +895,148 @@ Object.assign(ADMIN_VIEWS, { admin_runner_mgmt: adminRunnerManagement, admin_dyn
   admin_vms: adminVms, admin_system: adminSystemJobs, admin_audit: adminAudit });
 
 // ------------------------------------------------------------------ Administration: User & Access Management
-// One place for who can do what in BAH. Each tab reuses the page that already did the job (same queries, same
-// database checks); the two overview tabs only read. Task assignments are still changed on the Tasks page
-// (Automation), which owns schedules and execution.
+// One place for who can do what in BAH. "Access & assignments" gives one person everything in one save: modules (Sales
+// Management, Export Performance, Expense Review Cockpit) and report tasks (assigned / view-only), through
+// bah.access_save (migration 9800, all or nothing). The Tasks page still owns schedules, recipients and execution.
 let accessTab = "users";
 const ACCESS_TABS = [["users", "Users", () => adminPeopleV2()],
   ["modules", "Roles & module access", () => accessModules()],
   ["sales", "Sales access", () => smAccessPage()],
-  ["assignments", "Task & report assignments", () => accessAssignments()]];
+  ["assignments", "Access & assignments", () => accessAssignments()]];
 const accessData = () => Promise.all([
   api("/profiles?select=id,full_name,email,employee_code,role,status&order=full_name"),
   api("/tasks?select=id,name,description,status,report_kind,assignments(employee_id,status),task_viewers(employee_id,status)&order=name"),
-  typeof smRpc === "undefined" ? Promise.resolve(null) : smRpc("sm_members_list").catch(() => null)]);
+  typeof smRpc === "undefined" ? Promise.resolve(null) : smRpc("sm_members_list").catch(() => null),
+  api("/rpc/xp_viewers_list", { method: "POST", body: "{}" }).catch(() => null)]);
 const accessTasksOf = (tasks, uid) => ({
   assigned: tasks.filter((t) => (t.assignments || []).some((a) => a.employee_id === uid && a.status === "active")),
   viewing: tasks.filter((t) => (t.task_viewers || []).some((v) => v.employee_id === uid && v.status === "active")) });
 const accessGo = (k) => { tab = k; render(); };
 
 async function accessModules() {
-  const [people, tasks, sm] = await accessData();
+  const [people, tasks, sm, xp] = await accessData();
   const smRole = (p) => (p.role === "admin" ? "Full (administrator)" : !sm ? "—"
     : ((sm.find((m) => m.user_id === p.id) || {}).role ? SM_ROLE[sm.find((m) => m.user_id === p.id).role] || sm.find((m) => m.user_id === p.id).role : "—"));
   const erTasks = tasks.filter((t) => t.report_kind === "expense_review" && t.status === "active");
   const er = (p) => (p.role === "admin" ? "Full (administrator)"
     : erTasks.some((t) => (t.assignments || []).some((a) => a.employee_id === p.id && a.status === "active")) ? "Assigned" : "—");
   return [h("section", { class: "card" },
-    h("p", { class: "hint", text: "Read-only overview. Change a role or account on the Users tab, Sales Management roles on the Sales access tab, "
-      + "and Expense Review Cockpit access by assigning the cockpit task on the Tasks page (Automation)." }),
+    h("p", { class: "hint", text: "Read-only overview. Change a role or account on the Users tab, and module access on the Access & assignments tab." }),
     ...table([["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), h("div", { class: "muted", text: `${p.email} · ${p.employee_code}` }))],
       ["Account", (p) => badge(p.status)], ["BAH role", (p) => (p.role === "admin" ? "Administrator" : "Employee")],
-      ["Sales Management", smRole], ["Expense Review Cockpit", er],
+      ["Sales Management", smRole],
+      ["Export Performance", (p) => (p.role === "admin" ? "Full (administrator)" : (xp || []).some((v) => v.user_id === p.id) ? "Viewer" : "—")],
+      ["Expense Review Cockpit", er],
       ["Report tasks", (p) => { const x = accessTasksOf(tasks, p.id); return `${x.assigned.length} assigned · ${x.viewing.length} view-only`; }]],
       people, "No users yet."))];
 }
 
+const accessHas = (rows, uid) => (rows || []).some((x) => x.employee_id === uid && x.status === "active");
 async function accessAssignments() {
-  const [people, tasks] = await accessData();
-  const list = (ts) => (ts.length ? h("div", {}, ts.map((t) => h("div", { text: `${repName(t)}${t.status !== "active" ? ` (${t.status})` : ""}` }))) : "—");
+  const [people, tasks, sm, xp] = await accessData();
+  const isEr = (t) => t.report_kind === "expense_review";
+  const lines = (xs) => (xs.length ? h("div", {}, xs.map((x) => h("div", { text: x }))) : "—");
+  const names = (ts) => lines(ts.filter((t) => !isEr(t)).map((t) => `${repName(t)}${t.status !== "active" ? ` (${t.status})` : ""}`));
+  const modules = (p) => {
+    if (p.role === "admin") return "All (administrator)";
+    const role = ((sm || []).find((m) => m.user_id === p.id) || {}).role;
+    return lines([role ? `Sales Management: ${SM_ROLE[role] || role}` : null,
+      (xp || []).some((v) => v.user_id === p.id) ? "Export Performance" : null,
+      p.assigned.some((t) => isEr(t) && t.status === "active") ? "Expense Review Cockpit" : null].filter(Boolean));
+  };
   const rows = people.map((p) => ({ ...p, ...accessTasksOf(tasks, p.id) }));
   return { actions: [h("button", { class: "secondary", text: "Open Tasks", onclick: () => accessGo("admin_tasks") })], content: [
     h("section", { class: "card" },
-      h("p", { class: "hint", text: "Who runs (assignee) or only sees (view-only) each report task. Assignments are changed on the Tasks page, "
-        + "together with the schedule and e-mail." }),
+      h("p", { class: "hint", text: "Everything a person can open or run in BAH. Use Edit access to change modules and reports together. "
+        + "Schedules and e-mail stay on the Tasks page." }),
       ...table([["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), h("div", { class: "muted", text: p.email }))],
-        ["Account", (p) => badge(p.status)], ["Assigned tasks", (p) => list(p.assigned)], ["View-only tasks", (p) => list(p.viewing)]],
+        ["", (p) => h("button", { class: "small secondary", text: "Edit access", "aria-label": `Edit access of ${p.full_name}`,
+          onclick: () => accessEdit(p, tasks, sm, xp) })],
+        ["Account", (p) => badge(p.status)], ["Modules", modules], ["Assigned tasks", (p) => names(p.assigned)], ["View-only tasks", (p) => names(p.viewing)]],
         rows, "No users yet."))] };
+}
+
+// One person's access. Only what was changed is sent; the database saves all of it or nothing.
+function accessEdit(p, tasks, sm, xp) {
+  const admin = p.role === "admin", active = p.status === "active";
+  const NONE = ["", "No access"];
+  const box = (on, label) => h("input", { type: "checkbox", checked: on ? "" : null, disabled: !active && !on ? "" : null, "aria-label": label });
+  const smNow = ((sm || []).find((m) => m.user_id === p.id) || {}).role || "";
+  const xpNow = (xp || []).some((v) => v.user_id === p.id);
+  const smSel = sel(smNow, [NONE, ...Object.entries(SM_ROLE)]), xpSel = sel(xpNow ? "1" : "", [NONE, ["1", "Viewer (read only)"]]);
+  const cockpits = tasks.filter((t) => t.report_kind === "expense_review" && t.status === "active")
+    .map((t) => { const now = accessHas(t.assignments, p.id); return { t, now, s: sel(now ? "1" : "", [NONE, ["1", "Full access"]]) }; });
+  const reports = tasks.filter((t) => t.report_kind !== "expense_review"
+      && (t.status === "active" || accessHas(t.assignments, p.id) || accessHas(t.task_viewers, p.id)))
+    .map((t) => { const a = accessHas(t.assignments, p.id), v = accessHas(t.task_viewers, p.id), n = repName(t);
+      return { t, a, v, n, run: box(a, `${n}: assigned`), view: box(v, `${n}: view-only`) }; })
+    .sort((x, y) => x.n.localeCompare(y.n));
+  if (!active) for (const s of [smSel, xpSel, ...cockpits.map((c) => c.s)]) if (!s.value) s.disabled = true;
+
+  const changes = () => {
+    const c = {};
+    if (!admin && sm && smSel.value !== smNow) c.sales_role = smSel.value || null;
+    if (!admin && xp && (xpSel.value === "1") !== xpNow) c.export_performance = xpSel.value === "1";
+    const ts = admin ? [] : cockpits.filter((x) => (x.s.value === "1") !== x.now).map((x) => ({ task_id: x.t.id, assigned: x.s.value === "1" }));
+    for (const r of reports) {
+      const d = { task_id: r.t.id };
+      if (r.run.checked !== r.a) d.assigned = r.run.checked;
+      if (r.view.checked !== r.v) d.viewer = r.view.checked;
+      if ("assigned" in d || "viewer" in d) ts.push(d);
+    }
+    if (ts.length) c.tasks = ts;
+    return c;
+  };
+  const warn = h("div", { class: "notice warn", hidden: "" }), err = h("div", { class: "err", role: "alert" });
+  const count = h("span", { class: "hint" });
+  const save = h("button", { type: "button", class: "primary", text: "Save" });
+  const sync = () => {
+    const c = changes(), n = Object.keys(c).filter((k) => k !== "tasks").length + (c.tasks || []).length;
+    save.disabled = !n;
+    count.textContent = n ? `${n} change${n > 1 ? "s" : ""} not saved` : "No changes";
+    const removed = reports.filter((r) => r.a && !r.run.checked);
+    const last = removed.filter((r) => !(r.t.assignments || []).some((a) => a.status === "active" && a.employee_id !== p.id));
+    warn.hidden = !removed.length;
+    warn.textContent = [removed.length ? "Removing an assignment cancels this person's waiting runs of that report." : "",
+      last.length ? `Nobody else is assigned to: ${last.map((r) => r.n).join("; ")}. It will stop running until someone is assigned.` : ""].filter(Boolean).join(" ");
+  };
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  save.addEventListener("click", async () => {
+    err.textContent = ""; save.disabled = true;
+    try {
+      await api("/rpc/access_save", { method: "POST", body: JSON.stringify({ p_user: p.id, p_changes: changes() }) });
+      close(); accessTab = "assignments"; render();
+    } catch (x) { err.textContent = x.message; save.disabled = false; }
+  });
+
+  const find = h("input", { type: "search", placeholder: "Find a report", "aria-label": "Find a report" });
+  const trs = reports.map((r) => h("tr", {}, h("td", {}, h("div", { text: `${r.n}${r.t.status !== "active" ? ` (${r.t.status})` : ""}` }),
+      r.t.name !== r.n ? h("div", { class: "muted", text: r.t.name }) : null), h("td", {}, r.run), h("td", {}, r.view)));
+  find.addEventListener("input", () => { const q = find.value.trim().toLowerCase();
+    reports.forEach((r, i) => { trs[i].hidden = !!q && !`${r.n} ${r.t.name}`.toLowerCase().includes(q); }); });
+  const body = h("div", { class: "body" },
+    active ? null : h("div", { class: "notice warn", text: "This account is not active: access can be removed but not given." }),
+    h("h4", { text: "Modules" }),
+    admin ? h("p", { class: "hint", text: "Administrators always have full access to every module." })
+      : h("div", { class: "grid-2" },
+        sm ? field("Sales Management", smSel, "Export Sales, baseline & budget, export rates and the sales master data.") : null,
+        xp ? field("Export Performance", xpSel, "The dashboard, all clusters and countries. Uploading data stays with administrators.") : null,
+        cockpits.map((c) => field(cockpits.length > 1 ? `Expense Review Cockpit: ${c.t.name}` : "Expense Review Cockpit", c.s, "Runs with the person's own SAP user."))),
+    h("h4", { text: "Reports" }),
+    h("p", { class: "hint", text: "Assigned: runs the report with their own SAP user and gets its e-mails. View-only: sees the report and can make "
+      + "their own Excel with their own SAP user; no e-mails." }),
+    find,
+    h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Report", "Assigned", "View-only"].map((t) => h("th", { text: t })))), h("tbody", {}, trs))),
+    warn, err,
+    h("div", { class: "actions" }, save, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: close }), count));
+  body.addEventListener("change", sync);
+  const overlay = h("div", { class: "overlay" },
+    h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": `Access of ${p.full_name}` },
+      h("header", {}, h("h3", { text: `Access: ${p.full_name}` }), h("button", { type: "button", class: "small secondary", text: "Close", onclick: close })), body));
+  document.addEventListener("keydown", onKey);
+  document.body.append(overlay);
+  sync(); find.focus();
 }
 
 async function adminAccessManagement() {
