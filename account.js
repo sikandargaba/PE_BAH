@@ -217,6 +217,7 @@ function signOutEverywhere() {
     if (!confirm("Sign out of BAH on every computer and phone, including this one?\n\nScheduled reports and the BAH Runner continue.")) return;
     btn.disabled = true; msg.textContent = "";
     try {
+      await optionalRpc("push_unsubscribe", {}, 0);                         // no notifications either
       const r = await fetch(`${AUTH}/logout?scope=global`, { method: "POST", headers: { apikey: KEY, authorization: `Bearer ${await token()}` } });
       if (!r.ok) throw new Error("The devices could not be signed out. Try again.");
       signOutLocal("You are signed out on all devices.");
@@ -225,7 +226,32 @@ function signOutEverywhere() {
   return h("div", { class: "card" }, h("h2", { text: "Signed-in devices" }),
     h("p", { class: "hint", text: "BAH asks you to sign in again after 12 hours without use and after 7 days. If you lost a phone or used a shared computer, sign out everywhere." }), btn, msg);
 }
+// Push notifications on this device (pwa.js). E-mail is always sent, whatever is chosen here.
+function pushCard() {
+  const body = h("div", {}), msg = h("div", { class: "error", role: "status" });
+  const act = (text, cls, f) => h("button", { type: "button", class: cls, text, onclick: async (e) => {
+    e.target.disabled = true; msg.className = "error"; msg.textContent = "";
+    try { const done = await f(); await show(); if (typeof done === "string") { msg.className = "hint ok-text"; msg.textContent = done; } }
+    catch (x) { msg.textContent = x instanceof TypeError ? OFFLINE : x.message; e.target.disabled = false; }
+  } });
+  async function show() {
+    const s = await pwa.pushStatus(me.user_id);
+    const hint = (text) => h("p", { class: "hint", text });
+    body.replaceChildren(...({
+      on: [hint("On for this device. You are told here when your access rights change."), h("div", { class: "actions" },
+        act("Send a test", "secondary", async () => { await rpc("push_test"); return "Test sent. It arrives within about a minute."; }),
+        act("Switch off", "secondary danger", () => pwa.pushOff()))],
+      off: [hint("Off for this device. BAH can show a notification here when your access rights change. You always get the e-mail."),
+        h("div", { class: "actions" }, act("Switch on", "primary", () => pwa.pushOn(me.user_id)))],
+      blocked: [hint("Notifications are blocked for BAH in this browser. Allow them in the browser's site settings, then open this page again. You still get every e-mail.")],
+      install: [hint("On iPhone and iPad, first add BAH to the Home Screen (iOS 16.4 or later) and open it from there. You still get every e-mail.")],
+      unsupported: [hint("This browser cannot show BAH notifications. You still get every e-mail.")] })[s]);
+  }
+  show().catch((x) => { msg.textContent = x.message; });
+  return h("div", { class: "card", id: "push-card" }, h("h2", { text: "Notifications on this device" }), body, msg);
+}
 async function profilePage() {
+  const pushReady = pwa && pwa.pushStatus && await optionalRpc("push_public_key", {}, null).catch(() => null);   // null before migration 10100
   const [prof, reg, creds] = await Promise.all([
     api(`/profiles?select=full_name,email,role,status&id=eq.${me.user_id}`).then((r) => r[0] || {}),
     optionalRpc("my_registration_status", {}, null), myCredentialRows().catch(() => null)]);
@@ -262,7 +288,7 @@ async function profilePage() {
         ? h("dl", { class: "dl" }, creds.flatMap((c) => [h("dt", { text: c.connection || "SAP" }),
             h("dd", {}, h("span", { class: "mono", text: c.sap_user_id || "not registered" }), " ", credBadge(c.credential_status))]))
         : h("div", { class: "empty", text: "Registered by the BAH administrator." }))),
-    h("div", { class: "card" }, h("h2", { text: "BAH password" }), pwForm), signOutEverywhere()];
+    h("div", { class: "card" }, h("h2", { text: "BAH password" }), pwForm), pushReady ? pushCard() : null, signOutEverywhere()].filter(Boolean);
 }
 
 const ACCOUNT_VIEWS = { sap_credentials: sapCredentialsPage, profile: profilePage };

@@ -175,5 +175,60 @@ window.BAH_PWA = (() => {
     overlay.remove(); return false;
   }
 
-  return { init: (x) => { hooks = x; }, pageShown, refresh, resumeTab, canInstall, install, saveUrl, saveBlob };
+  // ---------------------------------------------------------------- push notifications on this device (migration 10100)
+  // The choice is per device and person: localStorage keeps only the person's BAH id. Sign-out forgets the device at BAH; the
+  // next sign-in of the same person brings it back, another person's sign-in removes it.
+  const PUSH_KEY = "bah.push";
+  const local = { get: () => { try { return localStorage.getItem(PUSH_KEY); } catch { return null; } },
+                  set: (v) => { try { v === null ? localStorage.removeItem(PUSH_KEY) : localStorage.setItem(PUSH_KEY, v); } catch { /* private mode */ } } };
+  const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  const pushRpc = (fn, args = {}) => api(`/rpc/${fn}`, { method: "POST", body: JSON.stringify(args) });
+  const pushSupported = () => enabled && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const deviceName = () => { const u = navigator.userAgent;
+    const os = ios ? "iPhone or iPad" : /Android/.test(u) ? "Android" : /Windows/.test(u) ? "Windows" : /Mac OS/.test(u) ? "Mac" : "Other";
+    return `${os}, ${/Edg\//.test(u) ? "Edge" : /Firefox\//.test(u) ? "Firefox" : /Chrome\//.test(u) ? "Chrome" : "Safari"}`; };
+  const pushCurrent = async () => { const r = await navigator.serviceWorker.getRegistration(); return r ? r.pushManager.getSubscription() : null; };
+  async function pushRegister() {
+    const key = await pushRpc("push_public_key");
+    if (!key) throw new Error("Notifications are not ready yet. Try again in a few minutes.");
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    const used = sub && sub.options && sub.options.applicationServerKey;
+    if (used && String(new Uint8Array(used)) !== String(bytes(key))) { await sub.unsubscribe(); sub = null; }   // BAH has a new key
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) });
+    const j = sub.toJSON();
+    await pushRpc("push_subscribe", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_device: deviceName() });
+  }
+  // "unsupported" | "install" (iPhone: only in the installed app) | "blocked" | "on" | "off"
+  async function pushStatus(user) {
+    if (enabled && ios && !standalone()) return "install";
+    if (!pushSupported()) return "unsupported";
+    if (Notification.permission === "denied") return "blocked";
+    return local.get() === user && Notification.permission === "granted" && (await pushCurrent()) ? "on" : "off";
+  }
+  async function pushOn(user) {
+    if ((await Notification.requestPermission()) !== "granted") return;      // the page shows what to do
+    await pushRegister(); local.set(user);
+  }
+  async function pushDrop() {
+    const sub = await pushCurrent(); if (!sub) return;
+    try { await pushRpc("push_unsubscribe", { p_endpoint: sub.endpoint }); } finally { await sub.unsubscribe(); }
+  }
+  async function pushOff() { local.set(null); await pushDrop(); }
+  // sign-out never waits long for this: without a connection the browser's own subscription ends anyway
+  const pushForget = () => (pushSupported() ? Promise.race([pushDrop().catch(() => {}), new Promise((ok) => setTimeout(ok, 3000))]) : Promise.resolve());
+  function pushStart(user) {
+    if (!pushSupported()) return;
+    const mine = local.get() === user && Notification.permission === "granted";
+    (mine ? pushRegister() : pushCurrent().then((s) => s && s.unsubscribe())).catch((x) => console.warn("BAH notifications:", x.message));
+    if (!mine && local.get() && local.get() !== user) local.set(null);
+  }
+  if (enabled && "serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {   // a notification was tapped
+    const m = e.data && e.data.bah_open;
+    if (typeof m !== "string" || !hooks || !hooks.openModule) return;
+    if (!hooks.signedIn() || !document.getElementById("main")) { hooks.keepModuleLink(m); return; }            // after sign-in
+    if (mayLeave()) { document.querySelectorAll(".overlay").forEach((o) => o.remove()); hooks.openModule(m); }
+  });
+
+  return { pushStatus, pushOn, pushOff, pushForget, pushStart, init: (x) => { hooks = x; }, pageShown, refresh, resumeTab, canInstall, install, saveUrl, saveBlob };
 })();

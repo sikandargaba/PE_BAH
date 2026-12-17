@@ -909,7 +909,24 @@ let accessTab = "users";
 const ACCESS_TABS = [["users", "Users", () => adminPeopleV2()],
   ["modules", "Roles & module access", () => accessModules()],
   ["sales", "Sales access", () => smAccessPage()],
-  ["assignments", "Access & assignments", () => accessAssignments()]];
+  ["assignments", "Access & assignments", () => accessAssignments()],
+  ["notices", "Notifications", () => accessNotices()]];
+// What people were told about their access rights (migration 10000; push 10100), newest first.
+const ACCESS_RIGHTS = { view: "View-Only", full: "Full Access", "full:editor": "Full Access (Editor)", "full:rate_manager": "Full Access (Rate Manager)" };
+async function accessNotices() {
+  const rows = await api("/rpc/access_notices_list", { method: "POST", body: "{}" });
+  const mail = (n) => (n.state === "waiting" ? badge("waiting") : n.state === "no_change" ? "not needed" : n.state !== "queued" ? badge(n.state)
+    : h("div", {}, badge(n.mail_status === "sent" ? "accepted by mail server" : n.mail_status), n.mail_error || n.mail_sent_at ? h("div", { class: "muted", text: n.mail_error || fmt(n.mail_sent_at) }) : null));
+  const push = (n) => (!n.push_status ? "—" : h("div", {}, n.push_status === "no_device" ? "no device" : badge(n.push_status === "sent" ? "accepted by push service" : n.push_status),
+    n.push_note && n.push_status !== "no_device" ? h("div", { class: "muted", text: n.push_note }) : null));
+  return [h("section", { class: "card" },
+    h("p", { class: "hint", text: "A person is told by e-mail, and on devices with notifications switched on, about 2 minutes after the last change. Changes that end with the same rights, and changes to your own rights, are not sent." }),
+    ...table([["Person", (n) => h("div", {}, h("strong", { text: n.user_name }), h("div", { class: "muted", text: n.user_email }))], ["Module", (n) => n.module_name || "—"],
+      ["Rights", (n) => `${ACCESS_RIGHTS[n.access_before] || "None"} → ${ACCESS_RIGHTS[n.access_after] || "None"}`],
+      ["Changed", (n) => h("div", {}, fmt(n.changed_at), h("div", { class: "muted", text: `by ${n.changed_by}` }))],
+      ["E-mail", (n) => h("div", {}, mail(n), n.note ? h("div", { class: "muted", text: n.note }) : null)], ["Push", push]],
+      rows, "No access notifications yet."))];
+}
 const accessData = () => Promise.all([
   api("/profiles?select=id,full_name,email,employee_code,role,status&order=full_name"),
   api("/tasks?select=id,name,description,status,report_kind,assignments(employee_id,status),task_viewers(employee_id,status)&order=name"),

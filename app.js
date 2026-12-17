@@ -259,7 +259,30 @@ async function start() {
   const reg = await pendingRegistration();                    // invited accounts: name + usage policy first
   if (reg) { renderRegistration(reg); return; }
   tab = (pwa && pwa.resumeTab()) || (me.is_admin ? "admin_dashboard" : "dashboard");   // the user's dashboard; after an update the same page
-  render();
+  if (pwa && pwa.pushStart) pwa.pushStart(me.user_id);
+  if (!(await openModule(takeModuleLink()))) render();
+}
+
+// ------------------------------------------------------------------ direct module links (#bah_open=<module>, access e-mails and push)
+// task.<id>, sales or export_performance. A link only chooses the page: what the person may see is decided by BAH as always.
+const MODULE_LINK = /^(task\.[0-9a-f-]{36}|sales|export_performance)$/;
+function keepModuleLink(m) { try { if (MODULE_LINK.test(m)) sessionStorage.setItem("bah.open", m); } catch { /* private mode */ } }
+function takeModuleLink() { try { const m = sessionStorage.getItem("bah.open"); sessionStorage.removeItem("bah.open"); return m; } catch { return null; } }
+async function openModule(m) {
+  if (!m || !MODULE_LINK.test(m)) return false;
+  let key = { sales: "sm_export", export_performance: "export_performance" }[m], id = null;
+  if (!key) {
+    id = m.slice(5);
+    const t = (await api(`/tasks?select=id,report_kind&id=eq.${id}`).catch(() => []))[0];
+    key = t && (t.report_kind === "expense_review" ? "expense_review" : me.is_admin ? "admin_tasks" : "tasks");
+  }
+  const allowed = key && buildNav().some((n) => Array.isArray(n) && n[0] === key);
+  if (allowed) tab = key;
+  await render();
+  const row = allowed && id && document.querySelector(`[data-task="${id}"]`)?.closest("tr");
+  if (row) { row.classList.add("linked"); row.scrollIntoView({ block: "center" }); }
+  if (!allowed || (key === "tasks" && !row)) mainArea().prepend(h("div", { class: "notice warn", text: "You do not have access to the module in this link. Your access may have changed since the message was sent." }));
+  return true;
 }
 
 // Navigation: same sections, labels and layout as the local BAH portal (static/js/admin.js / employee.js nav).
@@ -327,6 +350,7 @@ let compactNav = (() => { try { return localStorage.getItem("bah.nav.compact") =
 
 function layout(nav) {
   const signOut = async () => {
+    if (pwa && pwa.pushForget) await pwa.pushForget();                     // no notifications on this device until the next sign-in
     try { await fetch(`${AUTH}/logout?scope=local`, { method: "POST", headers: { apikey: KEY, authorization: `Bearer ${session.access_token}` } }); } catch { /* ignore */ }
     signOutLocal();
   };
@@ -758,7 +782,7 @@ const VIEWS = {
       : !runner ? h("div", { class: "notice warn", text: creds ? "No SAP password is saved for you yet - save it under My SAP Credentials so BAH can run your SAP reports." : "No BAH Runner is registered for you yet - see BAH Runner to install it. Run Now needs it." })
       : ctx.online ? h("div", { class: "notice", text: `Your BAH Runner ${runner.name} is online${runner.live_permitted ? " and allowed to run live SAP reports" : ""}.` })
       : h("div", { class: "notice warn", text: `Your BAH Runner ${runner.name} is offline (last seen ${fmt(runner.last_seen_at)}). Start it with Start BAH Runner to use Run Now.` });
-    return [runnerNote, ...table([["Report", (t) => h("div", {}, h("strong", { text: t.description || t.name }), t.description && t.description !== t.name ? h("div", { class: "muted", text: `Task: ${t.name}` }) : null)],
+    return [runnerNote, ...table([["Report", (t) => h("div", { "data-task": t.id }, h("strong", { text: t.description || t.name }), t.description && t.description !== t.name ? h("div", { class: "muted", text: `Task: ${t.name}` }) : null)],
                   ["Schedule", (t) => schedText(firstSched(t))],
                   ["Type", (t) => targetBadge(t.execution_target)],          // Next run hidden (schedules unchanged)
                   ["Status", (t) => isViewOnly(t) ? h("div", {}, badge(t.status), " ", h("span", { class: "badge info", text: "View only" })) : badge(t.status)],
@@ -790,8 +814,8 @@ const VIEWS = {
   },
   async notifications() {
     const rows = await api("/notifications?select=kind,status,created_at,sent_at,delivery_status,error_class,tasks(name,description)&order=created_at.desc&limit=100");
-    return table([["Task", (n) => n.kind === "test" ? "—" : repName(n.tasks)],
-                  ["Type", (n) => n.kind === "success" ? "Report e-mail" : n.kind === "test" ? "Test e-mail" : n.kind === "password_reset" ? "Password reset" : "Failure notice"],
+    return table([["Task", (n) => n.kind === "access_rights" ? "Your access rights" : n.kind === "test" ? "—" : repName(n.tasks)],
+                  ["Type", (n) => n.kind === "success" ? "Report e-mail" : n.kind === "test" ? "Test e-mail" : n.kind === "password_reset" ? "Password reset" : n.kind === "access_rights" ? "Access rights updated" : "Failure notice"],
                   ["Queued", (n) => fmt(n.created_at)],
                   ["E-mail", (n) => h("div", {}, badge(n.status === "sent" ? "accepted by mail server" : n.status),
                                       n.error_class ? h("div", { class: "muted", text: n.error_class }) : null)],
@@ -874,7 +898,7 @@ async function download(id, btn) {
   } catch (x) { alert(x.message); } finally { btn.disabled = false; }
 }
 
-if (pwa) pwa.init({ signedIn: () => Boolean(session && me), go: (k) => { tab = k; render(); } });
+if (pwa) pwa.init({ openModule, keepModuleLink, signedIn: () => Boolean(session && me), go: (k) => { tab = k; render(); } });
 
 // ------------------------------------------------------------------ boot
 (function boot() {
@@ -893,6 +917,8 @@ if (pwa) pwa.init({ signedIn: () => Boolean(session && me), go: (k) => { tab = k
     else renderLogin("This reset link is incomplete. Copy the whole link from the e-mail, or use Forgot your password? again.");
     return;
   }
+  const moduleLink = frag.get("bah_open");
+  if (moduleLink !== null) { keepModuleLink(moduleLink); history.replaceState(null, "", location.pathname); }   // opened after sign-in
   const setupToken = frag.get("bah_setup");
   if (setupToken !== null) {
     history.replaceState(null, "", location.pathname);   // remove the one-time token from the address bar and history
