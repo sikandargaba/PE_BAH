@@ -242,7 +242,7 @@ async function erUnmatchedTab() {
   return [h("section", { class: "card" }, h("div", { class: "er-toolbar" }, h("label", { class: "field" }, "Execution", runSel),
       h("label", { class: "field" }, "Show", filter), h("label", { class: "field" }, "Filter", quick)), summary),
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Combinations" }),
-        h("button", { class: "small secondary", text: "Export to Excel", title: "The execution's unmatched combinations: Cost Element and Cost Center",
+        h("button", { class: "small secondary", text: "Export to Excel", title: "The execution's unmatched combinations with names, functional area and total value",
                       onclick: (e) => erExportUnmatched(e.currentTarget, runs.find((x) => x.run_id === runSel.value)) })),
       h("p", { class: "hint", text: "Add a combination only after confirming it is an approved Cost Element / Cost Center pairing. " +
         "If the SAP posting itself is wrong, arrange the correction in SAP instead." }), out)];
@@ -265,7 +265,8 @@ async function erQuickAdd(btn, r, runId, reload) {
   }
 }
 
-// Export to Excel: the selected execution's unmatched combinations (current match), two columns only
+// Export to Excel: the selected execution's unmatched combinations (current match), with the on-screen columns Functional Area
+// to Total Value (owner 17-Dec-2026); Total Value is a real number so it can be summed, codes stay text
 async function erExportUnmatched(btn, run) {
   if (!run) return;
   btn.disabled = true;
@@ -273,7 +274,9 @@ async function erExportUnmatched(btn, run) {
     const rows = await erRpc("er_run_rows", { p_run: run.run_id, p_filter: "unmatched" });
     if (!rows.length) { erToast("No unmatched combinations in this execution - nothing to export."); return; }
     const iso = (d) => String(d || "").slice(0, 10);
-    erDownload(erXlsx("Unmatched", ["Cost Element", "Cost Center"], rows.map((r) => [r.cost_element, r.cost_center])),
+    erDownload(erXlsx("Unmatched", ["Functional Area", "Cost Element", "Cost Element Name", "Cost Center", "Cost Center Name", "Total Value"],
+                      rows.map((r) => [r.functional_areas, r.cost_element, r.cost_element_name, r.cost_center, r.cost_center_name,
+                                       { amount: r.total_value }]), [18, 14, 34, 14, 34, 20]),
                `Unmatched_Combinations_${iso(run.period_from)}_${iso(run.period_to)}.xlsx`);
   } catch (x) { erToast(`Export failed: ${x.message}`); } finally { btn.disabled = false; }
 }
@@ -400,16 +403,19 @@ function erZip(entries) {
   return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 
-// one sheet, text cells only (codes keep every digit and leading zero), bold heading row
-function erXlsx(sheetName, headers, rows) {
+// one sheet, bold heading row. Cells are text (codes keep every digit and leading zero); { amount: n } is a number
+// shown as #,##0.00. widths: optional column widths.
+function erXlsx(sheetName, headers, rows, widths = []) {
   const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
   const col = (i) => String.fromCharCode(65 + i);
-  const line = (vals, n, style) => `<row r="${n}">${vals.map((v, i) =>
-    `<c r="${col(i)}${n}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t>${esc(v)}</t></is></c>`).join("")}</row>`;
+  const amount = (v) => v !== null && typeof v === "object" && v.amount !== null && v.amount !== "" && Number.isFinite(Number(v.amount));
+  const line = (vals, n, style) => `<row r="${n}">${vals.map((v, i) => amount(v)
+    ? `<c r="${col(i)}${n}" s="2"><v>${Number(v.amount)}</v></c>`
+    : `<c r="${col(i)}${n}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t>${esc(v !== null && typeof v === "object" ? v.amount : v)}</t></is></c>`).join("")}</row>`;
   const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>' +
-    headers.map((_, i) => `<col min="${i + 1}" max="${i + 1}" width="18" customWidth="1"/>`).join("") + "</cols><sheetData>" +
+    headers.map((_, i) => `<col min="${i + 1}" max="${i + 1}" width="${widths[i] || 18}" customWidth="1"/>`).join("") + "</cols><sheetData>" +
     line(headers, 1, 1) + rows.map((r, i) => line(r, i + 2, 0)).join("") + "</sheetData></worksheet>";
   return erZip([
     ["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -430,7 +436,8 @@ function erXlsx(sheetName, headers, rows) {
       '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-      '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
+      '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' +
+      '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>' +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
     ["xl/worksheets/sheet1.xml", sheet]]);
 }
