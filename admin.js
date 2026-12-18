@@ -161,8 +161,33 @@ function poStatusBlock(sm) {
     h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title }), table));
 }
 
+// FTTS PRF vs SAP PO Status (owner 18-Dec-2026): Pending PRs (PO not found) and PRs with a SAP PO, per FTTS page.
+// Counts only - the report has no amount. The figures come from the task's latest successful Excel (every run).
+function fttsPrfCard(rep, sm) {
+  const t = sm.total;
+  const n = (v) => (v ? num(v) : "—");
+  const line = (label, x, tag = "td") => h("tr", { class: x.total ? "" : "zero" }, h(tag, { text: label }),
+    h(tag, { class: "num dash-n", text: n(x.pending) }), h(tag, { class: "num dash-n", text: n(x.completed) }),
+    h(tag, { class: "num dash-n", text: n(x.total) }));
+  const card = h("section", { class: "dash-card" },
+    h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
+    h("div", { class: "dash-kpis" }, kpiTile("Total PRs", num(t.total), "FTTS purchase requests"),
+      kpiTile("Pending PRs", num(t.pending), "Purchase Order not found", t.pending ? "warn" : "zero"),
+      kpiTile("PRs with PO completed", num(t.completed), "SAP PO found", t.completed ? "ok" : "zero")),
+    h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: "By FTTS page" }),
+      h("div", { class: "dash-breakdown" }, h("table", {},
+        h("thead", {}, h("tr", {}, h("th", { text: "Category" }), h("th", { class: "num", text: "Pending PRs" }),
+          h("th", { class: "num", text: "PRs with PO" }), h("th", { class: "num", text: "Total" }))),
+        h("tbody", {}, ...sm.categories.map((c) => line(c.label, c))),
+        h("tfoot", {}, line("Total", t, "th"))))));
+  for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+  return card;
+}
+
 // one report card: KPI tiles from the first summary's totals, then breakdowns (bars) and ageing (columns)
 function reportCard(rep) {
+  const prf = (rep.summaries || []).find((s) => !s.error && s.kind === "ftts_prf_status");
+  if (prf) return fttsPrfCard(rep, prf);
   const po = (rep.summaries || []).find((s) => !s.error && s.kind === "po_status");
   if (po) {
     const card = h("section", { class: "dash-card dash-wide" },
