@@ -612,6 +612,7 @@ async function editDynamicTask(id) {
     onLoaded: (entries) => { assignBoxes = entries; save.disabled = false; }, onChange: () => {} });
   const viewers = viewersSection(id);
   const dash = dashboardSection(id);
+  const excl = await exclusionsSection(id);
 
   const err = h("div", { class: "err" });
   const form = h("form", { class: "task-form", onsubmit: async (e) => {
@@ -637,6 +638,7 @@ async function editDynamicTask(id) {
       const email = { ...withoutBcc(em), enabled: f.eon.checked, to, cc, subject: f.esub.value.trim(), body: f.ebody.value,
                       notify_success: f.nsucc.checked, notify_failure: f.nfail.checked, delivery_format: f.efmt.value, format_version: 2 };
       await upsert("task_configs", { task_id: tid, config, email }, "task_id");
+      if ((config.dynamic || {}).companion) await excl.save(tid, true);      // after the definition copy, so the list shown here wins
       if (f.freq.value) {
         await upsert("schedules", { task_id: tid, frequency: f.freq.value, run_time: f.time.value || "08:00", status: "active",
           weekday: f.freq.value === "weekly" ? Number(f.weekday.value) : null, anchor_date: null,
@@ -664,7 +666,7 @@ async function editDynamicTask(id) {
       h("p", { class: "hint", text: "Runs on the shared BAH runner. Scheduled runs start only after an administrator opts this task in under Settings > Scheduled reports; until then only Run Now works." })),
     h("section", { class: "card form-card" }, h("h2", { text: "3. Assigned employees" }), picker.el,
       h("p", { class: "hint", text: "SAP is accessed with the run owner's own saved SAP password; each source report uses the same SAP user." })),
-    viewers.el, dash.el,
+    excl.el, viewers.el, dash.el,
     h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "4. E-mail" }), h("label", { class: "toggle" }, f.eon, " Send report e-mail")),
       h("div", { class: "grid-1" }, field("To", rTo.el), field("CC", rCc.el), h("p", { class: "hint", text: BCC_NOTE })),
       h("div", { class: "grid-2" }, field("Delivery format", f.efmt), h("div", {})), field("Subject", f.esub),

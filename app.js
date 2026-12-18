@@ -524,8 +524,8 @@ async function taskDetail(t) {
                  h("div", {}, `#${e.attempt_no} `, badge(e.status), ` ${fmt(e.started_at)} → ${fmt(e.finished_at)}`,
                    e.row_count != null ? (e.status === "succeeded" && e.row_count === 0 ? " · no records found" : ` · ${e.row_count} rows × ${e.column_count} cols`) : "",
                    e.error_class ? h("div", { class: "muted", text: `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` }) : null))],
-              ["Report", (o) => (o.report_files || []).filter((f) => f.status === "available").map((f) =>
-                 h("button", { class: "secondary", text: "Download", onclick: (e) => download(f.id, e.target) }))]],
+              ["Report", (o) => (o.report_files || []).filter((f) => f.status === "available").map((f, _, all) =>
+                 h("button", { class: "secondary", title: f.file_name, text: all.length > 1 ? f.file_name.replace(/__.*$|\.xlsx$/g, "").replaceAll("_", " ") : "Download", onclick: (e) => download(f.id, e.target) }))]],
              runs, "No runs yet.")));
   mainArea().replaceChildren(body);
 }
@@ -592,9 +592,32 @@ async function employeeDashboard() {
 const MY_FREQS = { standard: [["daily", "Daily"], ["weekly", "Weekly"], ["fortnightly", "Every 14 days"], ["monthly", "Monthly"]],
                    dynamic: [["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]], month_end_pack: [["monthly", "Monthly"]] };
 const MY_KIND = { standard: "Static report", dynamic: "Dynamic report", month_end_pack: "Monthly reporting" };   // display only
+// Second report of a task (e.g. "Employees with Multiple Assets"): the Asset Codes left out BEFORE assets are counted.
+// Read and saved by bah.task_exclusions / bah.save_task_exclusions (administrators and the task's assignees).
+// Returns {el, save(taskId)}; el is empty for every task without an exclusion list.
+async function exclusionsSection(id) {
+  const x = id ? await api("/rpc/task_exclusions", { method: "POST", body: JSON.stringify({ p_task: id }) }) : null;
+  if (!x) return { el: null, save: async () => {} };
+  const box = h("textarea", { rows: "6", spellcheck: "false", placeholder: "One Asset Code per line, or paste a column from Excel" });
+  box.value = (x.codes || []).join("\n");
+  const codes = () => [...new Set(box.value.split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  const count = h("p", { class: "hint", "aria-live": "polite" });
+  const show = () => { const n = codes().length; count.textContent = n ? `${n} Asset Code${n === 1 ? "" : "s"} excluded.` : "No Asset Code is excluded."; };
+  box.addEventListener("input", show); show();
+  const before = codes().join();
+  return {
+    el: h("section", { class: "card form-card" }, h("h2", { text: `${x.report}: Asset Code exclusions` }),
+      h("p", { class: "hint", text: "These assets are left out before each employee's assets are counted. The resigned employees' report is not affected. Applies to future runs." }),
+      h("div", { class: "grid-1" }, field("Excluded Asset Codes", box)), count),
+    save: async (tid, always) => { if (always || codes().join() !== before)
+      await api("/rpc/save_task_exclusions", { method: "POST", body: JSON.stringify({ p_task: tid, p_codes: codes() }) }); },
+  };
+}
+
 async function editMyTask(id) {
   const t = await api("/rpc/my_task_for_edit", { method: "POST", body: JSON.stringify({ p_task: id }) });
   const em = t.email || {}, sc = t.schedule && t.schedule.status !== "inactive" ? t.schedule : null;
+  const excl = await exclusionsSection(t.report_kind === "dynamic" ? id : null);
   const kind = MY_FREQS[t.report_kind] ? t.report_kind : "standard", pack = kind === "month_end_pack";
   const ro = (value) => inp(value, { disabled: true, readonly: true });
   const f = {
@@ -646,6 +669,7 @@ async function editMyTask(id) {
       const schedule = !v ? null : { frequency: v, run_time: f.time.value || "08:00",
         weekday: v === "weekly" ? Number(f.weekday.value) : null, anchor_date: v === "fortnightly" ? f.anchor.value : null,
         month_day: v === "monthly" && !f.lastday.checked ? Number(f.mday.value) : null, last_day_of_month: v === "monthly" && f.lastday.checked };
+      await excl.save(id);
       await api("/rpc/employee_save_task", { method: "POST", body: JSON.stringify({ p_task: id, p_name: f.name.value.trim(), p_email: email, p_schedule: schedule }) });
       tab = "tasks"; render();
     } catch (x) { err.textContent = x.message; } finally { save.disabled = false; }
@@ -666,6 +690,7 @@ async function editMyTask(id) {
       h("div", { class: "grid-1" }, field("Subject", f.esub), field("Body", f.ebody)),
       h("div", { class: "grid-2" }, field("E-mail when the report succeeds", f.nsucc), field("E-mail when the report fails", f.nfail)),
       h("div", { class: "grid-1" }, field("Failure subject", f.fsub), field("Failure body", f.fbody))),
+    excl.el,
     err,
     h("div", { class: "sticky-actions" }, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => { tab = "tasks"; render(); } }), save));
   mainArea().replaceChildren(form);
