@@ -962,6 +962,8 @@ async function editTask(id) {
       if (!f.name.value.trim()) throw new Error("Task name is required.");
       const row = { name: f.name.value.trim(), description: reportName() || null,
                     connection_id: await taskConnection(config, conn), execution_target: f.target.value, execution_mode: f.mode.value, status: f.status.value,
+                    // "Run on schedule" follows the mode (owner 18-Dec-2026, migration 10600): scheduled modes on, Manual only off
+                    scheduled_live_enabled: f.mode.value !== "manual_only",
                     template_id: pending ? pending.id : keepTpl ? (t.template_id || null) : null,
                     template_version: pending ? pending.version : keepTpl ? (t.template_version || null) : null };
       const saved = id ? (await api(`/tasks?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(row), headers: { prefer: "return=representation" } }))[0]
@@ -1212,7 +1214,8 @@ function schedulerCard(st) {
           "Live SAP runs with each assignee's own saved password. Failures are e-mailed to the assignees and administrators.";
       if (!confirm(msg)) return;
       e.target.disabled = true;
-      try { await api(`/tasks?id=eq.${t.task_id}`, { method: "PATCH", body: JSON.stringify({ scheduled_live_enabled: !t.enabled }),
+      try { await api(`/tasks?id=eq.${t.task_id}`, { method: "PATCH", body: JSON.stringify(t.enabled ? { execution_mode: "manual_only", scheduled_live_enabled: false }
+                                                                  : { execution_mode: "scheduled_and_manual", scheduled_live_enabled: true }),
                                                       headers: { prefer: "return=minimal" } }); render(); }
       catch (x) { alert(x.message); e.target.disabled = false; }
     } });

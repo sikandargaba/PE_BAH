@@ -648,7 +648,7 @@ async function editMyTask(id) {
     sTime.hidden = !v; sWeek.hidden = v !== "weekly"; sAnchor.hidden = v !== "fortnightly";
     sMday.hidden = v !== "monthly" || f.lastday.checked; sLast.hidden = v !== "monthly";
     schedHint.textContent = !v ? "No automatic runs; use Run Now."
-      : t.scheduled_live_enabled ? "This task runs on schedule." : "Saved, but scheduled runs start only after an administrator switches this task to run on schedule.";
+      : t.scheduled_live_enabled ? "This task runs on schedule." : "Saved. This task is set to manual runs only - an administrator sets it to Scheduled and manual to run it on schedule.";
   };
   for (const el of [f.freq, f.lastday]) el.addEventListener("change", syncSched);
   syncSched();
@@ -681,7 +681,7 @@ async function editMyTask(id) {
         field("Report", ro(t.report), "Set by an administrator."),
         field("Report type", ro(MY_KIND[kind])),
         field("Assigned employees", assignees, "Only an administrator can change the assigned employees."),
-        field("Runs on schedule", ro(t.scheduled_live_enabled ? "Yes" : "No - an administrator switches this on")))),
+        field("Runs on schedule", ro(t.scheduled_live_enabled ? "Yes" : "No - manual runs only (an administrator sets the execution mode)")))),
     h("section", { class: "card form-card" }, h("h2", { text: "2. Schedule" }),
       h("div", { class: "grid-3" }, field("Frequency", f.freq), sTime, sWeek, sAnchor, sMday, sLast), schedHint),
     h("section", { class: "card form-card" }, h("h2", { text: "3. E-mail" }),
