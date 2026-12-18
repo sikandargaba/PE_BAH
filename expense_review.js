@@ -51,6 +51,25 @@ function erModal(title, ...body) {
 }
 const erDl = (pairs) => h("dl", { class: "dl" }, pairs.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v || "—" })]));
 
+// ------------------------------------------------------------------ dashboard card (18-Dec-2026)
+// Summary of the latest successful execution on the Dashboard (admin and employee): the same figures as the Unmatched
+// Combinations tab (Matched / Unmatched against today's whitelist). Shown only to users with cockpit access; null otherwise.
+async function erDashboardCard() {
+  const ctx = await erRpc("er_context");
+  if (!ctx || !ctx.access) return null;
+  const run = (await erRpc("er_runs_list", { p_limit: 20 })).find((r) => r.status === "succeeded");
+  const open = () => { if (run) erRunId = run.run_id; erTab = "unmatched"; tab = "expense_review"; render(); };
+  const head = h("div", { class: "dash-card-head" }, h("h3", { text: "Expense Review Cockpit" }),
+    h("div", { class: "dash-src" }, h("span", { text: run ? `Executed ${fmt(run.requested_at)}` : "No successful execution yet" }),
+      h("button", { type: "button", class: "link er-open", text: "Open cockpit", onclick: open })));
+  if (!run) return h("section", { class: "dash-card" }, head);
+  return h("section", { class: "dash-card" }, head,
+    h("div", { class: "muted er-dash-period", text: `${ER_PERIOD_LABEL[run.period_option] || ""} (${erDate(run.period_from)} - ${erDate(run.period_to)})` }),
+    h("div", { class: "dash-kpis" }, kpiTile("Unique combinations", erNum(run.unique_combinations)),
+      kpiTile("Matched", erNum(run.matched_now), null, "ok"),
+      kpiTile("Unmatched", erNum(run.unmatched_now), null, Number(run.unmatched_now) ? "bad" : "ok")));
+}
+
 // ------------------------------------------------------------------ page
 async function expenseReviewCockpit() {
   const ctx = await erRpc("er_context");

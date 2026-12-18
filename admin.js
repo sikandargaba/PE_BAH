@@ -348,15 +348,18 @@ function reportSummaries() {
   const box = h("div", { class: "dash" }, h("div", { class: "dash-loading", text: "Loading the latest figures…" }));
   (async () => {
     try {
+      // Expense Review Cockpit summary (18-Dec-2026): admins + cockpit assignees only; null for everyone else
+      const erCard = typeof erDashboardCard === "function" ? erDashboardCard().catch(() => null) : Promise.resolve(null);
       const r = await fetch(`${FN}/dashboard-data`, { method: "POST", body: "{}",
         headers: { apikey: KEY, authorization: `Bearer ${await token()}`, "content-type": "application/json" } });
-      if (r.status === 404) { box.replaceChildren(); return; }
+      if (r.status === 404) { const er = await erCard; box.replaceChildren(...(er ? [h("div", { class: "dash-grid" }, er)] : [])); return; }
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error("The dashboard figures are not available.");
       const items = [...(j.sections || []).map((s) => s.kind === "material_categories"
                         ? { rank: dashRank((s.stages || []).length === 1 ? s.stages[0].task_id : "materials"), name: s.title, el: materialSection(s) }
                         : { rank: dashRank("section"), name: s.title, el: shipmentSection(s) }),
-                     ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.task_id), name: rep.name, el: reportCard(rep) }))]
+                     ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.task_id), name: rep.name, el: reportCard(rep) })),
+                     ...[await erCard].filter(Boolean).map((el) => ({ rank: dashRank("expense_review"), name: "Expense Review Cockpit", el }))]
         .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
       box.replaceChildren(...(items.length ? [h("div", { class: "dash-grid" }, ...items.map((x) => x.el))] : []));
     } catch (x) { box.replaceChildren(h("div", { class: "notice", text: x.message })); }
