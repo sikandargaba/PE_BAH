@@ -489,3 +489,30 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .sm-manual { background: var(--surface-2); font-weight: 600; }
 .sm-auto_filled { font-style: italic; color: var(--muted); }
 .sm-empty { color: var(--muted); text-align: center; }
+
+/* ------------------------------------------------------------------ report Details page (dashboard card "Details", 19-Dec-2026) */
+.dash-src button.link.rd-open::before { content: "→ "; }
+.rd-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-bottom: var(--s3); }
+.rd-search { flex: 1 1 280px; max-width: 420px; }
+.rd-count { font-size: var(--fs-sm); }
+.rd-tabs { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
+.rd-tabs:empty { display: none; }
+.rd-tab { font-size: var(--fs-sm); padding: 4px 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); cursor: pointer; }
+.rd-tab.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+.rd-table { max-height: calc(100vh - 290px); min-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r); }
+.rd-table table { font-size: var(--fs-sm); width: max-content; min-width: 100%; }
+.rd-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); }
+.rd-table td { padding: 7px 12px; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.rd-table th { padding: 8px 12px; }
+.rd-table tbody tr:nth-child(even) td { background: var(--surface-2); }
+.rd-table tbody tr:hover td { background: var(--brand-soft); }
+.rd-table th.num, .rd-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.rd-table .rd-n { color: var(--faint); text-align: right; font-variant-numeric: tabular-nums; width: 1%; }
+.rd-table tfoot td { position: sticky; bottom: 0; background: var(--surface-2); font-weight: 600; color: var(--text); border-top: 1px solid var(--border-strong); border-bottom: 0; }
+.rd-sort { cursor: pointer; user-select: none; }
+.rd-sort:hover { color: var(--text); }
+.rd-sort.asc::after { content: " ▲"; font-size: 9px; }
+.rd-sort.desc::after { content: " ▼"; font-size: 9px; }
+.rd-more { display: flex; justify-content: center; margin-top: var(--s3); }
+.rd-more:empty { display: none; }
+@media (max-width: 700px) { .rd-table { max-height: calc(100vh - 220px); } .rd-search { max-width: none; } }

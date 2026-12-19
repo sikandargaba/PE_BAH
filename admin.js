@@ -62,7 +62,74 @@ function sourceLine(taskId, s) {
   const stamp = srcStamp(s);
   return h("div", { class: "dash-src", title: s.executed_by ? `Run by ${s.executed_by}${s.sap_user ? ` (SAP ${s.sap_user})` : ""}` : "" },
     h("span", { text: stamp ? `Excel ${stamp}` : "Excel" }),
+    s.file_id ? h("button", { type: "button", class: "link rd-open", text: "Details", title: "Open the complete report data",
+      onclick: (e) => openReportDetails(taskId, s, (e.currentTarget.closest(".dash-card, section, .card")?.querySelector("h3, h2")?.textContent) || "Report details") }) : null,
     s.file_id ? h("button", { type: "button", class: "link", text: "View source Excel", onclick: (e) => openSourceExcel(taskId, s.file_id, e.currentTarget) }) : null);
+}
+
+// "Details" (owner 19-Dec-2026): the complete data of the SAME workbook the card's figures were read from (latest
+// successful run, migration 4600 rule), as a searchable, sortable, scrollable table. dashboard-table authorises exactly like
+// "View source Excel" (bah.authorize_dashboard_source_download, audited); "Export to Excel" downloads that same file.
+const RD_PAGE = 500;                                             // rows drawn at a time; search and sort cover every row
+const rdNum = (v) => { const t = String(v).trim(); if (!/^\(?-?[\d,]*\.?\d+\)?%?$/.test(t)) return null;
+  const n = Number(t.replace(/[(),%]/g, "")); return Number.isFinite(n) ? (t.startsWith("(") ? -n : n) : null; };
+async function openReportDetails(taskId, s, title) {
+  const back = h("button", { class: "secondary", text: "Back to dashboard", onclick: () => render() });
+  const xl = h("button", { class: "primary", text: "Export to Excel", title: "Download the complete Excel file of this run",
+    onclick: (e) => openSourceExcel(taskId, s.file_id, e.currentTarget) });
+  const stamp = srcStamp(s);
+  const sub = `Latest successful run${stamp ? `: ${stamp} (PKT)` : ""}${s.executed_by ? ` · run by ${s.executed_by}` : ""}`;
+  const body = h("div", { class: "card rd-card" }, h("div", { class: "empty", text: "Loading the report data…" }));
+  mainArea().replaceChildren(h("div", { class: "rd-page" }, pageHead(title, sub, back, xl), body));
+  window.scrollTo(0, 0);
+  let j;
+  try {
+    const r = await fetch(`${FN}/dashboard-table`, { method: "POST", body: JSON.stringify({ task_id: taskId, file_id: s.file_id }),
+      headers: { apikey: KEY, authorization: `Bearer ${await token()}`, "content-type": "application/json" } });
+    j = await r.json().catch(() => ({}));
+    if (!r.ok || !Array.isArray(j.sheets)) throw new Error(r.status === 403 ? "This report is not available to you." : "The report data could not be loaded. Please try again.");
+  } catch (x) { body.replaceChildren(h("div", { class: "notice", text: x.message })); return; }
+  if (!body.isConnected) return;                                // the user left the page meanwhile
+  // a closing "Total" row stays at the bottom: it is not searched, sorted or counted as a data row
+  const sheets = j.sheets.filter((sh) => sh.headers.length).map((sh) => {
+    const last = sh.truncated ? null : sh.rows[sh.rows.length - 1];
+    const total = last && /^total$/i.test(String(last.find((v) => v !== "") || "").trim()) ? last : null;
+    return total ? { ...sh, rows: sh.rows.slice(0, -1), total_rows: sh.total_rows - 1, total } : sh; });
+  if (!sheets.length) { body.replaceChildren(h("div", { class: "empty", text: "This run has no rows." })); return; }
+  let cur = 0, q = "", sortCol = -1, sortDir = 1, shown = RD_PAGE, timer = null;
+  const tabs = h("div", { class: "rd-tabs" });
+  const search = h("input", { type: "search", class: "rd-search", placeholder: "Search all columns…", "aria-label": "Search the report" });
+  const count = h("div", { class: "rd-count muted" });
+  const wrap = h("div", { class: "rd-table" });
+  const more = h("div", { class: "rd-more" });
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { q = search.value.trim().toLowerCase(); shown = RD_PAGE; draw(); }, 150); });
+  function draw() {
+    const sh = sheets[cur];
+    tabs.replaceChildren(...(sheets.length > 1 ? sheets.map((x, i) => h("button", { type: "button", class: `rd-tab${i === cur ? " active" : ""}`,
+      text: `${x.name} (${num(x.total_rows)})`, onclick: () => { cur = i; sortCol = -1; shown = RD_PAGE; draw(); } })) : []));
+    const numeric = sh.headers.map((_, c) => { const vals = sh.rows.map((r) => r[c]).filter((v) => v !== "");
+      return vals.length > 0 && vals.every((v) => rdNum(v) !== null) && !vals.every((v) => /^\d{6,}$/.test(v)); });   // long plain digits = document numbers (left)
+    let rows = q ? sh.rows.filter((r) => r.some((v) => v.toLowerCase().includes(q))) : sh.rows.slice();
+    if (sortCol >= 0) {
+      const c = sortCol, n = numeric[c];
+      rows.sort((a, b) => { const x = a[c], y = b[c];
+        if (x === "" || y === "") return x === y ? 0 : x === "" ? 1 : -1;      // empty cells always last
+        return sortDir * (n ? rdNum(x) - rdNum(y) : x.localeCompare(y, undefined, { numeric: true, sensitivity: "base" })); });
+    }
+    count.textContent = `${q ? `${num(rows.length)} of ` : ""}${num(sh.total_rows)} rows · ${sh.headers.length} columns` +
+      (sh.truncated ? ` · the first ${num(sh.rows.length)} rows are shown here; Export to Excel has all of them` : "");
+    const head = h("tr", {}, h("th", { class: "rd-n", text: "#" }), ...sh.headers.map((t, c) => h("th", {
+      class: `${numeric[c] ? "num " : ""}rd-sort${sortCol === c ? (sortDir > 0 ? " asc" : " desc") : ""}`, title: "Sort by this column", text: t,
+      onclick: () => { sortDir = sortCol === c ? -sortDir : 1; sortCol = c; draw(); } })));
+    const tb = h("tbody", {}, ...rows.slice(0, shown).map((r, i) => h("tr", {}, h("td", { class: "rd-n", text: String(i + 1) }),
+      ...r.map((v, c) => h("td", { class: numeric[c] ? "num" : "", text: v, title: v.length > 40 ? v : null })))));
+    const foot = sh.total ? h("tfoot", {}, h("tr", {}, h("td", { class: "rd-n" }), ...sh.total.map((v, c) => h("td", { class: numeric[c] ? "num" : "", text: v })))) : null;
+    wrap.replaceChildren(rows.length ? h("table", {}, h("thead", {}, head), tb, foot) : h("div", { class: "empty", text: "No rows match your search." }));
+    more.replaceChildren(rows.length > shown ? h("button", { type: "button", class: "secondary small", text: `Show ${num(Math.min(RD_PAGE, rows.length - shown))} more rows`,
+      onclick: () => { shown += RD_PAGE; draw(); } }) : "");
+  }
+  body.replaceChildren(h("div", { class: "rd-toolbar" }, search, count), tabs, wrap, more);
+  draw();
 }
 const kpiTile = (label, value, sub, cls = "") => h("div", { class: `dash-kpi ${cls}` },
   h("div", { class: "dash-kpi-label", text: label }), h("div", { class: "dash-kpi-value", text: value }),
