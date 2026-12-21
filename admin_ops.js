@@ -753,7 +753,9 @@ async function editPackTask(id) {
       tcode: inp(s.tcode, { maxlength: "30", placeholder: "e.g. ZSDCY" }), variant: inp(s.variant || "", { maxlength: "40", placeholder: "e.g. /EXP SALES ALL" }),
       field: inp(s.date_field, { maxlength: "80", placeholder: "e.g. Created on" }),
       group: inp(s.date_group || "", { maxlength: "60", placeholder: "optional, e.g. Billing" }), radio: inp(s.radio || "", { maxlength: "80", placeholder: "optional, e.g. All items" }),
-      how: sel((s.export || {}).shortcut ? "shortcut" : "menu", [["menu", "Menu path"], ["shortcut", "Shift+F4"]]),
+      // 1.12.0 totals packs (Premier): a report may also export with the ALV grid's own Export button (ZCBT)
+      how: sel((s.export || {}).toolbar === true ? "toolbar" : (s.export || {}).shortcut ? "shortcut" : "menu",
+               [["menu", "Menu path"], ["shortcut", "Shift+F4"], ...(((cfg || {}).pack || {}).output === "totals" ? [["toolbar", "Grid Export button"]] : [])]),
       menu: inp(((s.export || {}).menu_path || []).join(" > ") || PACK_MENU_DEFAULT, { maxlength: "120" }),
       stem: inp(s.file_stem || (s.label ? `${s.label} {period_month}` : ""), { maxlength: "80", placeholder: "e.g. Export Sales {period_month}" }),
       key: s.key, card: h("div", { class: "fieldset" }) };
@@ -789,6 +791,7 @@ async function editPackTask(id) {
   const viewers = viewersSection(id);
   const dash = dashboardSection(id);
 
+  const totals = ((cfg || {}).pack || {}).output === "totals";   // 1.12.0 totals pack (dashboard values, no attachments)
   const build = () => {
     const used = new Set();
     const sources = rows.map((x, i) => {
@@ -797,15 +800,22 @@ async function editPackTask(id) {
       used.add(key);
       const s = { key, label: x.label.value.trim(), tcode: x.tcode.value.trim().toUpperCase(), variant: x.variant.value.trim(),
                   date_field: x.field.value.trim(),
-                  export: x.how.value === "shortcut" ? { shortcut: "Shift+F4" }
+                  export: x.how.value === "shortcut" ? { shortcut: "Shift+F4" } : x.how.value === "toolbar" ? { toolbar: true }
                                                      : { menu_path: x.menu.value.split(">").map((m) => m.trim()).filter(Boolean) } };
       if (x.group.value.trim()) s.date_group = x.group.value.trim();
       if (x.radio.value.trim()) s.radio = x.radio.value.trim();
-      if (x.stem.value.trim()) s.file_stem = x.stem.value.trim();
+      const old = packSources(cfg).find((p) => p.key === key) || {};
+      // a totals pack attaches nothing: the attachment name is kept only when one was set (never the form's default)
+      if (x.stem.value.trim() && !(totals && !old.file_stem && x.stem.value.trim() === `${s.label} {period_month}`)) s.file_stem = x.stem.value.trim();
+      // 21-Dec-2026 (runner 1.12.0, Premier Sales To-date): a TOTALS pack keeps each report's sum / no_data settings,
+      // which this form does not edit (matched by report key); month-end packs have neither and are unchanged
+      if (totals && old.sum) s.sum = old.sum;
+      if (totals && old.no_data) s.no_data = old.no_data;
       return s;
     });
     const config = { ...cfg, report_kind: "month_end_pack", report_name: f.title.value.trim(), tcode: (sources[0] || {}).tcode || "",
-                     date_rule: "previous_month", date_fields: [], pack: { version: 1, sources } };
+                     date_rule: totals ? cfg.date_rule : "previous_month", date_fields: [],
+                     pack: { version: 1, ...(totals ? { output: "totals" } : {}), sources } };
     delete config.variant;
     return config;
   };

@@ -252,7 +252,25 @@ function fttsPrfCard(rep, sm) {
 }
 
 // one report card: KPI tiles from the first summary's totals, then breakdowns (bars) and ageing (columns)
+// owner 21-Dec-2026, Premier Sales To-date (runner 1.12.0 totals pack): one KPI tile per SAP value (Sales, Pending DCs,
+// Pending Orders, Payment for the Month), month to date; never added together (the values differ in kind)
+const PREMIER_ORDER = ["Premier Sales To-date", "Premier Pending DCs", "Premier Pending Orders", "Premier Payment for the Month"];
+function premierCard(rep, sm) {
+  const pos = (g) => { const i = PREMIER_ORDER.indexOf(g); return i < 0 ? 99 : i; };
+  const rows = [...sm.rows].sort((a, b) => pos(a.group) - pos(b.group));
+  const card = h("section", { class: "dash-card dash-wide" },
+    h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
+    h("div", { class: "dash-kpis dash-kpis-4" }, ...rows.map((r) => kpiTile(r.group.replace(/^Premier /, ""),
+      fmtMeasure(sm.measures[0], r.values[0]), "Month to date", r.values[0] ? "" : "zero"))));
+  for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+  for (const x of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${x.title}: ${x.error}` }));
+  return card;
+}
+
 function reportCard(rep) {
+  const prem = /premier sales/i.test(rep.name || "") && (rep.summaries || []).find((s) => !s.error && !s.kind
+    && /^metric$/i.test(s.group_label || "") && s.measures && s.measures.length === 1 && s.measures[0].op === "sum");
+  if (prem) return premierCard(rep, prem);
   const prf = (rep.summaries || []).find((s) => !s.error && s.kind === "ftts_prf_status");
   if (prf) return fttsPrfCard(rep, prf);
   const po = (rep.summaries || []).find((s) => !s.error && s.kind === "po_status");
