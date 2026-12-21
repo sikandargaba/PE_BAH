@@ -1,4 +1,4 @@
-// BAH portal - the signed-in person's own account: registration, My SAP Credentials, My Profile.
+// BAH portal - the signed-in person's own account: registration, My Credentials (SAP, PharmEvo portal, e-mail), My Profile.
 // Loaded after admin.js and before app.js; uses app.js helpers (h, api, badge, fmt, authPanel...) at call time only.
 // SAP passwords: typed into a password field, sealed in this browser (seal.js) for the shared BAH runner, sent once as
 // ciphertext, and the field is cleared. Nothing is kept in storage, cookies or page state; the database never returns
@@ -71,7 +71,7 @@ function renderRegistration(s) {
   // password?" because the invitation link had expired. Saved before the registration is completed.
   const sap = sapIdInput();
   const sapField = h("label", { class: "field", hidden: true }, "SAP User ID", sap,
-    h("span", { class: "hint", text: "Your SAP login ID (not the password). You save the SAP password afterwards under My SAP Credentials." }));
+    h("span", { class: "hint", text: "Your SAP login ID (not the password). You save the SAP password afterwards under My Credentials." }));
   let sapConn = null;
   sap.required = false;
   optionalRpc("my_sap_credential_status", {}, null).then((rows) => {
@@ -103,13 +103,106 @@ function renderRegistration(s) {
   name.focus();
 }
 
-// ------------------------------------------------------------------ My SAP Credentials
+// ------------------------------------------------------------------ My Credentials
 async function sapCredentialsPage() {
-  const rows = await myCredentialRows();
-  if (rows === null) return [h("div", { class: "notice", text: "SAP passwords are currently stored by the BAH Runner on your own PC (BAH Runner Setup). Saving them here becomes available when the shared BAH runner is enabled." })];
-  if (!rows.length) return [h("div", { class: "notice warn", text: "No SAP connection is set up in BAH yet." })];
-  return [h("div", { class: "notice", text: "Your SAP password is encrypted in this browser for the shared BAH runner before it is sent. It is never shown again - not to you and not to administrators. Re-enter it here whenever you change it in SAP." }),
-          ...rows.map(credentialCard)];
+  const [rows, mail] = await Promise.all([myCredentialRows(), optionalRpc("my_mail_credential_status", {}, null)]);
+  const mailCard = mail ? [mailCredentialCard(mail)] : [];                       // null: e-mail credentials not available yet
+  if (rows === null) return [h("div", { class: "notice", text: "SAP passwords are currently stored by the BAH Runner on your own PC (BAH Runner Setup). Saving them here becomes available when the shared BAH runner is enabled." }), ...mailCard];
+  if (!rows.length) return [h("div", { class: "notice warn", text: "No SAP connection is set up in BAH yet." }), ...mailCard];
+  return [h("div", { class: "notice", text: "Your passwords are encrypted in this browser before they are sent. They are never shown again - not to you and not to administrators. Re-enter a password here whenever you change it." }),
+          ...rows.map(credentialCard), ...mailCard];
+}
+
+// ------------------------------------------------------------------ My Credentials: E-mail (21-Dec-2026, migration 11700)
+// The employee's own mailbox: BAH signs in with it to send the report e-mails of their runs, so they come from their own
+// address. Encrypted in this browser for the GitHub mail relay (seal.js); only the relay can open it. Without it (or
+// when the mail server refuses it) BAH's own mailbox sends, as before.
+const MAIL_TEST_TEXT = {
+  ok: "E-mail sign-in succeeded. Your report e-mails are sent from this address.",
+  invalid_credentials: "The mail server refused the e-mail address or password - save the correct password and test again. Until then your e-mails are sent from the BAH mailbox.",
+  unavailable: "The mail server did not answer - try again later.",
+  network: "The mail server was not reachable from the BAH mail relay - try again later.",
+  relay_not_ready: "The BAH mail relay cannot use saved e-mail passwords yet - ask the BAH administrator.",
+  error: "The test could not be completed - try again later.",
+};
+const MAIL_STATUS = { configured: ["saved", "ok"], not_configured: ["not saved", "warn"], reenter: ["re-enter required", "bad"], auth_failed: ["refused by mail server", "bad"] };
+
+function mailCredentialCard(st) {
+  const card = h("div", { class: "card" });
+  const msg = h("div", { class: "hint" });
+  const say = (cls, text) => { msg.className = cls; msg.textContent = text; };
+  const refresh = async () => {
+    try { const next = await rpc("my_mail_credential_status"); if (card.isConnected) card.replaceWith(mailCredentialCard(next)); }
+    catch (x) { say("error", x.message); }
+  };
+  const status = st.credential_status;
+  const [stText, stCls] = MAIL_STATUS[status] || [status || "—", ""];
+  const result = !st.test_pending ? st.last_test_result : null;
+  card.append(h("h2", { text: "E-mail" }), h("dl", { class: "dl" },
+    h("dt", { text: "E-mail address" }), h("dd", { class: "mono", text: st.email_address || "not saved" }),
+    h("dt", { text: "E-mail password" }), h("dd", {}, h("span", { class: `badge ${stCls}`, text: stText })),
+    h("dt", { text: "Last saved" }), h("dd", { text: fmt(st.updated_at) }),
+    h("dt", { text: "Connection test" }), h("dd", {}, st.test_pending ? badge("pending") : testBadge(result),
+      result && st.last_test_at ? ` ${fmt(st.last_test_at)}` : ""),
+    st.last_used_at ? h("dt", { text: "Last e-mail sent" }) : null, st.last_used_at ? h("dd", { text: fmt(st.last_used_at) }) : null));
+  if (status === "not_configured") card.append(h("div", { class: "notice", text: "Save your own e-mail address and password so the report e-mails of your runs are sent from your own mailbox. Until then they are sent from the BAH mailbox." }));
+  if (status === "reenter") card.append(h("div", { class: "notice warn", text: "The BAH mail relay received a new key, so your saved e-mail password can no longer be used. Enter it again." }));
+  if (result && result !== "ok") card.append(h("div", { class: "notice warn", text: MAIL_TEST_TEXT[result] || MAIL_TEST_TEXT.error }));
+  if (result === "ok" && status === "configured") card.append(h("div", { class: "hint ok-text", text: MAIL_TEST_TEXT.ok }));
+  if (!st.relay_ready) { card.append(h("div", { class: "notice warn", text: MAIL_TEST_TEXT.relay_not_ready })); return card; }
+
+  const addr = h("input", { type: "email", autocomplete: "email", maxlength: "120", spellcheck: "false", required: true, value: st.email_address || st.default_email || "" });
+  const pw1 = h("input", { type: "password", autocomplete: "new-password", maxlength: "200", spellcheck: "false", required: true });
+  const pw2 = h("input", { type: "password", autocomplete: "new-password", maxlength: "200", spellcheck: "false", required: true });
+  const save = h("button", { class: "primary", text: "Encrypt and save" });
+  const clear = () => { pw1.value = ""; pw2.value = ""; };
+  const form = h("form", { class: "cred", autocomplete: "off", hidden: status === "configured" || status === "auth_failed", onsubmit: async (e) => {
+    e.preventDefault(); say("hint", "");
+    const email = addr.value.trim().toLowerCase();
+    if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)) { say("error", "Enter a valid e-mail address."); return; }
+    if (!pw1.value) { say("error", "Enter your e-mail password."); return; }
+    if (pw1.value !== pw2.value) { clear(); say("error", "The two passwords differ - type them again."); return; }
+    save.disabled = true; say("hint", "Encrypting in your browser…");
+    try {
+      const target = await rpc("my_mail_seal_target", { p_email: email });
+      const envelope = await BAHSeal.sealMailPassword(target, pw1.value);
+      clear();
+      say("hint", "Saving…");
+      await rpc("save_my_mail_credential", { p_email: target.email_address, p_key_id: target.key_id, p_envelope: envelope });
+      await refresh();
+    } catch (x) { say("error", `Not saved: ${x.message}`); }
+    finally { clear(); save.disabled = false; }
+  } },
+    h("label", { class: "field" }, "E-mail address", addr, h("span", { class: "hint", text: "Your company mailbox, e.g. " + (st.default_email || "name@pharmevo.biz") + "." })),
+    h("label", { class: "field" }, "E-mail password", pw1),
+    h("label", { class: "field" }, "Repeat the e-mail password", pw2),
+    h("div", { class: "actions" }, save, status === "configured" || status === "auth_failed"
+      ? h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => { clear(); form.hidden = true; } }) : null));
+
+  const actions = h("div", { class: "actions" });
+  if (status === "configured" || status === "auth_failed") {
+    actions.append(
+      h("button", { type: "button", class: "primary", text: "Test connection", disabled: !!st.test_pending, onclick: async (e) => {
+        e.target.disabled = true; say("hint", "Requesting a test…");
+        try { await rpc("request_my_mail_test"); await refresh(); }
+        catch (x) { say("error", x.message); e.target.disabled = false; }
+      } }),
+      h("button", { type: "button", class: "secondary", text: "Replace password", onclick: () => { form.hidden = false; pw1.focus(); } }));
+  }
+  if (status !== "not_configured") {
+    actions.append(h("button", { type: "button", class: "secondary danger", text: "Remove", onclick: async (e) => {
+      if (!confirm("Remove your saved e-mail password?\n\nYour report e-mails are then sent from the BAH mailbox again.")) return;
+      e.target.disabled = true;
+      try { await rpc("remove_my_mail_credential"); await refresh(); }
+      catch (x) { say("error", x.message); e.target.disabled = false; }
+    } }));
+  }
+  if (st.test_pending) {
+    say("hint", "Testing: the BAH mail relay signs in to your mailbox and signs out again (nothing is sent). This usually takes 1-3 minutes…");
+    setTimeout(() => { if (card.isConnected) refresh(); }, 10000);
+  }
+  card.append(actions, form, msg);
+  return card;
 }
 
 function credentialCard(row) {
@@ -274,7 +367,7 @@ async function profilePage() {
     finally { p1.value = p2.value = ""; btn.disabled = false; }
   } }, h("label", { class: "field" }, "New BAH password (min. 8, with upper- and lower-case letters, a digit and a symbol)", p1),
      h("label", { class: "field" }, "Repeat", p2), btn, err,
-     h("p", { class: "hint", text: "This is your BAH portal password, not your SAP password. SAP passwords are managed under My SAP Credentials." }));
+     h("p", { class: "hint", text: "This is your BAH portal password, not your SAP password. SAP passwords are managed under My Credentials." }));
   return [
     h("div", { class: "grid2" },
       h("div", { class: "card" }, h("h2", { text: "Account" }), h("dl", { class: "dl" },

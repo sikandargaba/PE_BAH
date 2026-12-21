@@ -142,7 +142,7 @@ function renderForgotPassword(prefill = "") {
 
 // SAP User ID on the setup page (migration 4400): mandatory, saved for the employee's own account with the session of
 // the one-time link, BEFORE the new password, so a refused ID can be corrected without a new link. The SAP PASSWORD is
-// never asked here (it is saved later under My SAP Credentials). An ID BAH already has is confirmed, never overwritten.
+// never asked here (it is saved later under My Credentials). An ID BAH already has is confirmed, never overwritten.
 const SAP_ID_RULE = /^[A-Za-z0-9._@-]{1,40}$/;
 const sapIdInput = () => h("input", { type: "text", autocomplete: "off", spellcheck: "false", maxlength: "40", required: true,
   placeholder: "e.g. FIN_SF_01146", oninput: (e) => { e.target.value = e.target.value.toUpperCase().replace(/\s+/g, ""); } });
@@ -155,7 +155,7 @@ async function saveMySapUserId(accessToken, value) {
     throw Object.assign(new Error(j.message || "the SAP User ID could not be saved"), { sap: true });
   }
 }
-const SAP_ID_HINT = "Your SAP login ID (not the password). It appears under My SAP Credentials, where you save the SAP password later.";
+const SAP_ID_HINT = "Your SAP login ID (not the password). It appears under My Credentials, where you save the SAP password later.";
 
 function renderSetPassword(accessToken) {
   const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "8", required: true });
@@ -291,7 +291,7 @@ const TABS = ["My work", ["dashboard", "My Dashboard", "Your tasks, recent runs 
   ["tasks", "My Tasks", "Your report tasks and their schedules."],
   ["runs", "My Jobs", "Every run of your tasks: queued, running, completed and failed."], ["reports", "Reports", "Validated workbooks available to download."],
   ["notifications", "E-mail Notifications", "Report e-mails sent by the cloud BAH for your tasks."],
-  "Account", ["sap_credentials", "My SAP Credentials", "Save, test, replace or remove the SAP password BAH uses for your reports."],
+  "Account", ["sap_credentials", "My Credentials", "Save and test the SAP, PharmEvo portal and e-mail passwords BAH uses for your reports and e-mails."],
   ["profile", "My Profile", "Your account details and BAH password."],
   ["runner", "BAH Runner", "Download, install and update the BAH Runner on your PC."]];
 
@@ -378,7 +378,7 @@ function layout(nav) {
   const menu = h("div", { class: "menu", hidden: true },
     h("div", { class: "menu-head" }, h("strong", { text: me.full_name }), h("small", { text: ROLE_LABEL() })),
     h("button", { type: "button", class: "menu-item", onclick: () => go("profile") }, icon("user"), "My Profile"),
-    h("button", { type: "button", class: "menu-item", onclick: () => go("sap_credentials") }, icon("key"), "My SAP Credentials"),
+    h("button", { type: "button", class: "menu-item", onclick: () => go("sap_credentials") }, icon("key"), "My Credentials"),
     h("button", { type: "button", class: "menu-item", onclick: () => {     // administrators: the Runner package tab
       if (me.is_admin && typeof runnerTab !== "undefined") { runnerTab = "package"; go("admin_runner_mgmt"); } else go("runner"); } },
       icon("runner"), "BAH Runner"),
@@ -720,7 +720,7 @@ async function excelOnlySelf(t, ctx, btn, status, viewOnly) {
   const live = t.execution_target === "live_sap";
   const say = (cls, text) => { status.className = cls; status.textContent = text; };
   if (!ctx.shared) {
-    if (!ctx.runner) return say("error", "No BAH Runner is registered for you - save your SAP password under My SAP Credentials or install the BAH Runner.");
+    if (!ctx.runner) return say("error", "No BAH Runner is registered for you - save your SAP password under My Credentials or install the BAH Runner.");
     if (!ctx.online) return say("error", "Your BAH Runner is offline. Start it with Start BAH Runner on your PC, then try again.");
   }
   const who = viewOnly ? "Only you and the administrators will see the Excel file." : "The Excel file appears under your Reports.";
@@ -747,7 +747,7 @@ async function runNowSelf(t, ctx, btn, status) {
     if (!ctx.online) return say("error", "Your BAH Runner is offline. Start it with Start BAH Runner on your PC, then try again.");
     if (live && !ctx.runner.live_permitted) return say("error", "Your BAH Runner was not started for live SAP. Restart it with Start BAH Runner, then try again.");
   }
-  const where = ctx.shared ? "on the shared BAH runner with your SAP user and the SAP password saved under My SAP Credentials"
+  const where = ctx.shared ? "on the shared BAH runner with your SAP user and the SAP password saved under My Credentials"
     : "on your own PC with your SAP user; keep Start BAH Runner open and be present for the SAP login";
   if (live && !confirm(`LIVE SAP Run Now for "${t.name}".\n\nThe report runs ${where}.\n\nStart the live run now?`)) return;
   if (!live && !confirm(`Run "${t.name}" now?`)) return;
@@ -803,8 +803,8 @@ const VIEWS = {
     const withRemarks = await remarksTasks(true);
     const runner = runners[0] || null;
     const ctx = { runner, online: !!runner && Date.now() - new Date(runner.last_seen_at).getTime() < 10 * 60000, shared: sharedRunnerInUse(creds) };
-    const runnerNote = ctx.shared ? h("div", { class: "notice", text: "Your SAP reports run on the shared BAH runner with the SAP password saved under My SAP Credentials - your PC does not need to be on." })
-      : !runner ? h("div", { class: "notice warn", text: creds ? "No SAP password is saved for you yet - save it under My SAP Credentials so BAH can run your SAP reports." : "No BAH Runner is registered for you yet - see BAH Runner to install it. Run Now needs it." })
+    const runnerNote = ctx.shared ? h("div", { class: "notice", text: "Your SAP reports run on the shared BAH runner with the SAP password saved under My Credentials - your PC does not need to be on." })
+      : !runner ? h("div", { class: "notice warn", text: creds ? "No SAP password is saved for you yet - save it under My Credentials so BAH can run your SAP reports." : "No BAH Runner is registered for you yet - see BAH Runner to install it. Run Now needs it." })
       : ctx.online ? h("div", { class: "notice", text: `Your BAH Runner ${runner.name} is online${runner.live_permitted ? " and allowed to run live SAP reports" : ""}.` })
       : h("div", { class: "notice warn", text: `Your BAH Runner ${runner.name} is offline (last seen ${fmt(runner.last_seen_at)}). Start it with Start BAH Runner to use Run Now.` });
     return [runnerNote, ...table([["Report", (t) => h("div", { "data-task": t.id }, h("strong", { text: t.description || t.name }), t.description && t.description !== t.name ? h("div", { class: "muted", text: `Task: ${t.name}` }) : null)],

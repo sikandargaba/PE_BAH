@@ -670,7 +670,7 @@ function viewersSection(taskId) {
     h("div", { class: "card-head" }, h("h2", { text: "View-only users (optional)" }), count), picker.el,
     h("p", { class: "hint", text: "They see this task and can run Excel only with their OWN SAP user; that Excel file is visible only to " +
       "them and administrators. They get no e-mail and cannot change the schedule, assignees, recipients or settings. " +
-      "Each needs an SAP user ID and a saved SAP password (My SAP Credentials)." }));
+      "Each needs an SAP user ID and a saved SAP password (My Credentials)." }));
   sync();
   return { el, start: () => picker.start(),
     async save(tid) {
@@ -1707,7 +1707,7 @@ const ADMIN_TABS = ["Overview", ["admin_dashboard", "Dashboard", "Finance & Oper
   ["reports", "Reports", "Validated workbooks stored in the cloud."], ["notifications", "E-mail Notifications", "Report e-mails sent by the cloud BAH."],
   ["admin_audit", "Audit Logs", "Who did what and when - read-only."],
   "System", ["admin_settings", "Settings", "Live SAP authorisation and cloud e-mail sending."],
-  "My account", ["sap_credentials", "My SAP Credentials", "Save, test, replace or remove the SAP password BAH uses for your reports."],
+  "My account", ["sap_credentials", "My Credentials", "Save and test the SAP, PharmEvo portal and e-mail passwords BAH uses for your reports and e-mails."],
   ["profile", "My Profile", "Your account details and BAH password."]];
 // Business operations entry for administrators (placed by buildNav in app.js)
 const ADMIN_OPS_NAV = [["admin_month_end", "Monthly Reporting Workings", "Month-end closing packs: several SAP reports for the previous month, each e-mailed as its own Excel file."]];
