@@ -1221,27 +1221,39 @@ function setupLinkPanel(link, who, onDone) {
   return panel;
 }
 
-const inviteCooldown = new Map();                       // user_id -> time the last link was created (double-click guard)
-function inviteControl(p) {
-  const status = h("div", { class: "hint" });
-  const slot = h("div", {});
-  const cooling = () => Date.now() - (inviteCooldown.get(p.id) || 0) < 10000;
-  const btn = h("button", { class: "secondary small", text: "Create setup link", disabled: p.status !== "active",
+// Send Invitation (migration 11800): bah.admin_send_invitation queues ONE e-mail to the employee's OWN registered address,
+// sent from the BAH mailbox by the GitHub mail relay. The single-use setup link (expires 1 hour after sending; a new
+// invitation invalidates the previous link) is created by mail-sender at sending time - it is never shown, stored or
+// returned here. Status per account from bah.admin_invitation_status(): Pending (e-mail queued / being sent), Sent
+// (accepted by the mail server), Accepted (registered), Failed, Expired, Revoked, Not invited.
+const INVITE_STATE = { accepted: ["Accepted", "ok"], pending: ["Pending", "info"], sent: ["Sent", "info"], failed: ["Failed", "bad"],
+                       expired: ["Expired", "warn"], revoked: ["Revoked", "bad"], not_invited: ["Not invited", ""] };
+async function sendInvitation(p) {
+  if (!confirm(`Send a BAH invitation e-mail to ${p.full_name} (${p.email})?\n\n` +
+               "It is sent from the BAH mailbox to this registered address only. The setup link in it works once and expires " +
+               "1 hour after sending; any earlier invitation link stops working.")) return false;
+  await rpc("admin_send_invitation", { p_user: p.id });
+  mailCall("send-now").catch(() => {});                 // wake the mail relay now (else it is woken within a few minutes)
+  return true;
+}
+function inviteControl(p, st) {
+  if (!st) return h("span", { class: "muted", text: "—" });
+  const [label, cls] = INVITE_STATE[st.status] || [st.status, ""];
+  const msg = h("div", { class: "hint" });
+  const when = st.last_email_at ? `${st.status === "sent" ? "sent" : "last e-mail"} ${fmt(st.last_email_at)}` : "";
+  const detail = st.status === "accepted" ? (st.registered_at ? `registered ${fmt(st.registered_at)}` : "")
+    : [when, st.send_count ? `${st.send_count} time(s)` : "", st.status === "failed" && st.last_email_error ? st.last_email_error : "",
+       st.expires_at && st.status !== "expired" && st.status !== "not_invited" ? `open until ${fmt(st.expires_at)}` : ""].filter(Boolean).join(" · ");
+  const btn = st.status === "accepted" ? null : h("button", { class: "secondary small",
+    text: st.status === "not_invited" ? "Send Invitation" : "Resend invitation",
+    disabled: p.status !== "active" || st.status === "pending" || st.status === "revoked",
+    title: p.status !== "active" ? "Activate the account first" : st.status === "pending" ? "The invitation e-mail is still being sent" : "",
     onclick: async () => {
-      if (cooling()) return;
-      if (!confirm(`Create a one-time password-setup link for ${p.full_name} (${p.email})?\n\n` +
-                   "No e-mail is sent: you hand the link over personally. Any earlier setup link for this account stops working.")) return;
-      btn.disabled = true; status.className = "hint"; status.textContent = "Creating…"; slot.replaceChildren();
-      try {
-        const link = await createSetupLink(p.id, p.registered_at ? "recovery" : "setup");
-        inviteCooldown.set(p.id, Date.now());
-        status.textContent = "";
-        slot.replaceChildren(setupLinkPanel(link, p.full_name, () => { status.className = "hint"; status.textContent = "Link hidden."; }));
-      } catch (x) {
-        status.className = "error"; status.textContent = `No link created: ${x.message}`;
-      } finally { btn.disabled = p.status !== "active"; }
+      btn.disabled = true; msg.className = "hint"; msg.textContent = "Sending…";
+      try { if (await sendInvitation(p)) { msg.textContent = "Invitation queued."; setTimeout(render, 800); } else { msg.textContent = ""; btn.disabled = false; } }
+      catch (x) { msg.className = "error"; msg.textContent = `Not sent: ${x.message}`; btn.disabled = false; }
     } });
-  return h("div", {}, btn, status, slot);
+  return h("div", {}, h("span", { class: `badge ${cls}`, text: label }), detail ? h("div", { class: "muted", text: detail }) : null, btn, msg);
 }
 
 // ------------------------------------------------------------------ people, SAP identities, runners
@@ -1251,10 +1263,11 @@ async function adminPeople() {
     api("/sap_identities?select=employee_id,sap_user_id,status,credential_configured,last_result"),
     api("/runners?select=id,employee_id,name,status,last_seen_at,live_permitted,version&order=registered_at.desc"),
     api("/app_connections?select=id&code=eq.sap_prd")]);
+  const inv = await optionalRpc("admin_invitation_status", {}, null);
   const online = (r) => r.last_seen_at && Date.now() - new Date(r.last_seen_at).getTime() < 10 * 60000;
   return table([["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), h("div", { class: "muted", text: `${p.email} · ${p.employee_code} · ${p.role}` }))],
                 ["Account", (p) => badge(p.status)],
-                ["Portal access", (p) => p.id === me.user_id ? h("span", { class: "muted", text: "you" }) : inviteControl(p)],
+                ["Portal access", (p) => p.id === me.user_id ? h("span", { class: "muted", text: "you" }) : inviteControl(p, (inv || []).find((x) => x.user_id === p.id))],
                 ["SAP user", (p) => { const i = ids.find((x) => x.employee_id === p.id);
                    return h("div", {}, i ? `${i.sap_user_id} ` : "—", i ? badge(i.credential_configured ? "password on PC" : "no password on PC") : null,
                      h("button", { class: "link", text: "change", onclick: async () => {

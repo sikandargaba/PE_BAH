@@ -26,7 +26,7 @@ function inviteEmployeeForm() {
   const email = inp("", { type: "email", required: true, autocomplete: "off", placeholder: "first.last@pharmevo.biz" });
   const code = inp("", { maxlength: "32", required: true, autocomplete: "off", placeholder: "employee code" });
   const out = h("div", {});
-  const btn = h("button", { class: "primary", text: "Create account and invitation" });
+  const btn = h("button", { class: "primary", text: "Create account and send invitation" });
   const card = h("div", { class: "card" }, h("h2", { text: "Invite an employee" }));
   const form = h("form", { class: "own", onsubmit: async (e) => {
     e.preventDefault(); out.replaceChildren();
@@ -36,15 +36,13 @@ function inviteEmployeeForm() {
     try {
       const j = await fnPost("admin-create-user", { email: em, employee_code: code.value.trim(), full_name: name.value.trim() });
       form.reset();
-      out.append(h("div", { class: "notice", text: `Account created for ${j.email}. The invitation is valid for 7 days; the employee completes registration at first sign-in.` }));
-      if (j.setup_link) {
-        const link = h("input", { class: "mono", readonly: true, value: j.setup_link, onfocus: (ev) => ev.target.select() });
-        out.append(h("label", { class: "field" }, "One-time setup link - hand it to the employee personally (it is not stored)", link),
-          h("div", { class: "actions" }, h("button", { type: "button", class: "secondary", text: "Copy link", onclick: async (ev) => {
-            try { await navigator.clipboard.writeText(link.value); ev.target.textContent = "Copied"; } catch { link.select(); } } }),
-            h("button", { type: "button", class: "secondary", text: "Done (hide link)", onclick: () => { link.value = ""; out.replaceChildren(); render(); } })),
-          h("p", { class: "hint", text: "Lost it? Use Create setup link in the Employees table (a new link replaces this one)." }));
-      } else out.append(h("p", { class: "hint", text: "No link was generated - use Create setup link in the Employees table." }));
+      // the link returned by admin-create-user is never shown: the invitation e-mail below creates a new one, which
+      // makes that one invalid
+      let sent = false;
+      try { await rpc("admin_send_invitation", { p_user: j.user_id }); sent = true; mailCall("send-now").catch(() => {}); }
+      catch (x) { out.append(h("div", { class: "error", text: `Account created, but the invitation e-mail was not queued: ${x.message}. Use Send Invitation in the table below.` })); }
+      if (sent) out.append(h("div", { class: "notice", text: `Account created for ${j.email} and an invitation e-mail is on its way to that address. The invitation stays open for 7 days; the link in the e-mail works once and expires 1 hour after sending (use Resend invitation if needed).` }));
+      out.append(h("button", { type: "button", class: "secondary", text: "Show in list", onclick: () => render() }));
     } catch (x) { out.append(h("div", { class: "error", text: `Not created: ${x.message}` })); }
     finally { btn.disabled = false; }
   } }, field("Full name", name), field("Official e-mail", email), field("Employee code", code), btn,
@@ -61,6 +59,7 @@ async function adminPeopleV2() {
     api("/runners?select=id,employee_id,name,status,mode,last_seen_at,live_permitted,version&order=registered_at.desc"),
     api("/app_connections?select=id&code=eq.sap_prd"),
     optionalRpc("admin_invitations", {}, null), optionalRpc("admin_sap_credential_overview", {}, null)]);
+  const invState = await optionalRpc("admin_invitation_status", {}, null);
   const latestInv = (pid) => (invs || []).find((v) => v.user_id === pid);
   const showForm = h("button", { class: "primary", text: "Invite employee", onclick: () => { formSlot.hidden = !formSlot.hidden; } });
   const formSlot = h("div", { hidden: true }, inviteEmployeeForm());
@@ -118,7 +117,7 @@ async function adminPeopleV2() {
     ["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), h("div", { class: "muted", text: `${p.email} · ${p.employee_code} · ${p.role}` }))],
     ["Account", (p) => h("div", {}, badge(p.status), " ", statusBtn(p), " ", signOutBtn(p))],
     ["Registration", regCell],
-    ["Portal access", (p) => p.id === me.user_id ? h("span", { class: "muted", text: "you" }) : inviteControl(p)],
+    ["Invitation", (p) => p.id === me.user_id ? h("span", { class: "muted", text: "you" }) : inviteControl(p, (invState || []).find((x) => x.user_id === p.id))],
     ["SAP user", sapCell],
     ["Runner", runnerCell]], people, "No accounts.")] };
 }
@@ -131,7 +130,7 @@ async function adminInvitations() {
   return [
     h("div", { class: "card" }, h("h2", { text: "Invitations" }), h("div", { class: "kpis" },
       kpiBox("Pending", n("pending"), "warn"), kpiBox("Registered", n("accepted"), "ok"), kpiBox("Expired", n("expired"), "bad"), kpiBox("Revoked", n("revoked")))),
-    h("div", { class: "notice", text: "Create accounts under Employees → Invite employee. New setup link creates a new one-time link for you to hand over personally (no e-mail is sent) and extends the invitation by 7 days." }),
+    h("div", { class: "notice", text: "Create accounts under Users → Invite employee. Resend invitation e-mails a new single-use setup link (valid 1 hour) to the employee's registered address and extends the invitation by 7 days." }),
     ...table([
       ["Person", (v) => h("div", {}, h("strong", { text: v.full_name }), h("div", { class: "muted", text: v.email }))],
       ["Status", (v) => h("span", { class: `badge ${v.status === "accepted" ? "ok" : v.status === "pending" ? "info" : "bad"}`, text: INVITE_BADGE[v.status] || v.status })],
@@ -141,21 +140,18 @@ async function adminInvitations() {
       ["", (v) => {
         if (v.status === "accepted" || v.status === "revoked") return null;
         const msg = h("div", { class: "hint" });
-        const slot = h("div", {});
-        // no cloud e-mail: a new one-time link is shown here for the admin to hand over (see setupLinkPanel in admin.js)
-        const resend = h("button", { class: "secondary small", text: "New setup link", onclick: async () => {
-          if (!confirm(`Create a new one-time setup link for ${v.full_name} (${v.email})?\n\n` +
-                       "No e-mail is sent: you hand the link over personally. Any earlier link stops working; the invitation is extended by 7 days.")) return;
-          resend.disabled = true; msg.className = "hint"; msg.textContent = "Creating…"; slot.replaceChildren();
-          try { const link = await createSetupLink(v.user_id, "setup"); msg.textContent = ""; slot.replaceChildren(setupLinkPanel(link, v.full_name, () => render())); }
-          catch (x) { msg.className = "error"; msg.textContent = `No link created: ${x.message}`; }
+        // e-mails a new invitation (see sendInvitation in admin.js); the link is never shown here
+        const resend = h("button", { class: "secondary small", text: "Resend invitation", onclick: async () => {
+          resend.disabled = true; msg.className = "hint"; msg.textContent = "Sending…";
+          try { if (await sendInvitation({ id: v.user_id, full_name: v.full_name, email: v.email })) { msg.textContent = "Invitation queued."; setTimeout(render, 800); } else msg.textContent = ""; }
+          catch (x) { msg.className = "error"; msg.textContent = `Not sent: ${x.message}`; }
           finally { resend.disabled = false; }
         } });
         const revoke = v.status === "pending" ? h("button", { class: "secondary small danger", text: "Revoke", onclick: async () => {
           if (!confirm(`Revoke the invitation for ${v.full_name}?\n\nThe account is deactivated, so the link and any password set with it stop working.`)) return;
           try { await rpc("admin_revoke_invitation", { p_invitation: v.id }); render(); } catch (x) { msg.className = "error"; msg.textContent = x.message; }
         } }) : null;
-        return h("div", {}, h("div", { class: "actions" }, resend, revoke), msg, slot);
+        return h("div", {}, h("div", { class: "actions" }, resend, revoke), msg);
       }]], rows, "No invitations yet.")];
 }
 
