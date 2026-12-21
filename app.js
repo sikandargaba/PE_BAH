@@ -594,10 +594,59 @@ async function exclusionsSection(id) {
   };
 }
 
+// Task exclusion rules (runner 1.11.0): per task, up to 10 rules "leave out every SAP line whose <field> is one of these
+// values". Applied by the runner to the extracted SAP data before the report's own rules, so the Excel, the e-mail and the
+// dashboard never contain them. Dynamic SAP reports only. Read and saved by bah.task_exclusion_rules_for_edit /
+// bah.save_task_exclusion_rules (administrators and the task's assignees). Returns {el, save(taskId)}.
+async function exclusionRulesSection(id) {
+  const x = id ? await api("/rpc/task_exclusion_rules_for_edit", { method: "POST", body: JSON.stringify({ p_task: id }) }) : null;
+  if (!x || !x.supported) return { el: null, save: async () => {} };
+  const listId = `excl-fields-${id}`;
+  const fields = h("datalist", { id: listId }, (x.fields || []).map((f) => h("option", { value: f })));
+  const sources = x.sources || [];
+  const rows = h("div", { class: "grid-1" });
+  const split = (text) => [...new Set(text.split(/[\n\t,;]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  const state = [];
+  const addRule = (r = {}) => {
+    const fld = inp(r.field || "", { list: listId, maxlength: "80", placeholder: "e.g. Material No.", autocomplete: "off" });
+    const src = sources.length > 1 ? sel(r.source || "", [["", `Main report (${sources[0].tcode})`],
+      ...sources.slice(1).map((s) => [s.key, s.tcode])]) : null;
+    const box = h("textarea", { rows: "4", spellcheck: "false", placeholder: "One value per line, or paste a column from Excel" });
+    box.value = (r.values || []).join("\n");
+    const note = h("p", { class: "hint", "aria-live": "polite" });
+    const show = () => {
+      const n = split(box.value).length, f = fld.value.trim();
+      const known = !f || (x.fields || []).some((k) => k.toLowerCase() === f.toLowerCase());
+      note.textContent = `${n} value${n === 1 ? "" : "s"} excluded.` + (known ? "" :
+        ` "${f}" is not one of the report's defined columns: it must exist in the SAP export, otherwise the run stops.`);
+    };
+    const item = { fld, src, box };
+    const remove = h("button", { type: "button", class: "small secondary", text: "Remove rule",
+      onclick: () => { state.splice(state.indexOf(item), 1); wrap.remove(); } });
+    const wrap = h("div", { class: "card" }, h("div", { class: src ? "grid-2" : "grid-1" },
+      field("Field (SAP column)", fld), src ? field("SAP report", src) : null), field("Values to leave out", box), note, remove);
+    fld.addEventListener("input", show); box.addEventListener("input", show); show();
+    state.push(item); rows.append(wrap);
+  };
+  (x.rules || []).forEach(addRule);
+  const collect = () => state.map((s) => ({ field: s.fld.value.trim(), ...(s.src && s.src.value ? { source: s.src.value } : {}),
+    values: split(s.box.value) })).filter((r) => r.field && r.values.length);
+  const before = JSON.stringify(collect());
+  return {
+    el: h("section", { class: "card form-card" }, h("h2", { text: "Exclusions" }),
+      h("p", { class: "hint", text: "SAP lines whose field holds one of these values are left out before the report is built: they never appear in the Excel, the e-mail or the dashboard. Codes are matched ignoring case and leading zeros. Applies to future runs." }),
+      fields, rows,
+      h("button", { type: "button", class: "small", text: "Add exclusion rule", onclick: () => { if (state.length < 10) addRule(); } })),
+    save: async (tid) => { const now = collect(); if (JSON.stringify(now) !== before)
+      await api("/rpc/save_task_exclusion_rules", { method: "POST", body: JSON.stringify({ p_task: tid, p_rules: now }) }); },
+  };
+}
+
 async function editMyTask(id) {
   const t = await api("/rpc/my_task_for_edit", { method: "POST", body: JSON.stringify({ p_task: id }) });
   const em = t.email || {}, sc = t.schedule && t.schedule.status !== "inactive" ? t.schedule : null;
   const excl = await exclusionsSection(t.report_kind === "dynamic" ? id : null);
+  const rules = await exclusionRulesSection(t.report_kind === "dynamic" ? id : null);
   const kind = MY_FREQS[t.report_kind] ? t.report_kind : "standard", pack = kind === "month_end_pack";
   const ro = (value) => inp(value, { disabled: true, readonly: true });
   const f = {
@@ -650,6 +699,7 @@ async function editMyTask(id) {
         weekday: v === "weekly" ? Number(f.weekday.value) : null, anchor_date: v === "fortnightly" ? f.anchor.value : null,
         month_day: v === "monthly" && !f.lastday.checked ? Number(f.mday.value) : null, last_day_of_month: v === "monthly" && f.lastday.checked };
       await excl.save(id);
+      await rules.save(id);
       await api("/rpc/employee_save_task", { method: "POST", body: JSON.stringify({ p_task: id, p_name: f.name.value.trim(), p_email: email, p_schedule: schedule }) });
       tab = "tasks"; render();
     } catch (x) { err.textContent = x.message; } finally { save.disabled = false; }
@@ -671,6 +721,7 @@ async function editMyTask(id) {
       h("div", { class: "grid-2" }, field("E-mail when the report succeeds", f.nsucc), field("E-mail when the report fails", f.nfail)),
       h("div", { class: "grid-1" }, field("Failure subject", f.fsub), field("Failure body", f.fbody))),
     excl.el,
+    rules.el,
     err,
     h("div", { class: "sticky-actions" }, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => { tab = "tasks"; render(); } }), save));
   mainArea().replaceChildren(form);
