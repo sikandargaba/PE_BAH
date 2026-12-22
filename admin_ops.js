@@ -992,11 +992,12 @@ async function accessAssignments() {
     h("section", { class: "card" },
       h("p", { class: "hint", text: "Everything a person can open or run in BAH. Use Edit access to change modules and reports together. "
         + "Schedules and e-mail stay on the Tasks page." }),
-      ...table([["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), h("div", { class: "muted", text: p.email }))],
+      ...searchTable("access", "Search person, e-mail, module or task",
+        [["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), " ", h("div", { class: "muted", text: p.email }))],
         ["", (p) => h("button", { class: "small secondary", text: "Edit access", "aria-label": `Edit access of ${p.full_name}`,
           onclick: () => accessEdit(p, tasks, sm, xp) })],
         ["Account", (p) => badge(p.status)], ["Modules", modules], ["Assigned tasks", (p) => names(p.assigned)], ["View-only tasks", (p) => names(p.viewing)]],
-        rows, "No users yet."))] };
+        rows, "No users yet.", "No people match the search."))] };
 }
 
 // One person's access. Only what was changed is sent; the database saves all of it or nothing.

@@ -427,6 +427,22 @@ function table(cols, rows, empty) {
   return [h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, cols.map(([l]) => h("th", { text: l })))),
             h("tbody", {}, rows.map((r) => h("tr", {}, cols.map(([, f]) => h("td", {}, f(r) ?? "—")))))))];
 }
+// A table with a search bar above it. Searches what the titled columns show plus extra(row); every word typed must match.
+// The text is kept in SEARCH_TEXT[key], so the filter survives a redraw of the page.
+const SEARCH_TEXT = {};
+function searchTable(key, placeholder, cols, rows, empty, noMatch, extra = () => "") {
+  const cellText = (v) => (v instanceof Node ? v.textContent : v ?? "");
+  const items = rows.map((r) => ({ r, text: [...cols.filter(([l]) => l).map(([, f]) => cellText(f(r))), extra(r)].join(" ").toLowerCase() }));
+  const search = h("input", { type: "search", value: SEARCH_TEXT[key] || "", placeholder, "aria-label": placeholder });
+  const out = h("div", {});
+  const show = () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    out.replaceChildren(...table(cols, items.filter((x) => words.every((w) => x.text.includes(w))).map((x) => x.r), rows.length ? noMatch : empty));
+  };
+  search.addEventListener("input", () => { SEARCH_TEXT[key] = search.value; show(); });
+  show();
+  return [h("div", { class: "er-toolbar" }, search), out];
+}
 // Same wording as the local BAH (catalog.schedule_summary).
 const WEEKDAYS = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const schedText = (s) => {

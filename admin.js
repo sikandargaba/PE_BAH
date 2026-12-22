@@ -584,7 +584,9 @@ async function adminTasks() {
                        showBox, ` Show inactive tasks (${inactive.length})`),
                      h("button", { class: "primary", text: "New Static Report Task", onclick: () => editTask(null) }),
                      h("button", { class: "primary", text: "New Dynamic Report Task", onclick: () => editDynamicTask(null) })],
-    content: table(cols, tasks, "No tasks yet - create the first one.") };
+    content: searchTable("tasks", "Search task, report type, SAP report, schedule or person", cols, tasks,
+      "No tasks yet - create the first one.", "No tasks match the search.",
+      (t) => [t.description || "", ...(t.task_viewers || []).filter((x) => x.status === "active").map((x) => name(x.employee_id))].join(" ")) };
 }
 
 // ------------------------------------------------------------------ Export Sales task (report_kind 'export_sales')
