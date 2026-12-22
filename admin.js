@@ -37,11 +37,13 @@ const DASH_ORDER = ["766b5bb4-cb8c-4092-ad7b-543bfcbfa0f5",   // Bank Advices or
                     "65f389ee-495b-4f34-9691-a99daa5725e5",   // LC Margin Held
                     "section",                                  // Foreign Vendor Shipment Monitoring
                     "388ed79b-4d0a-4371-8cc4-b117f698fe1d",   // Resigned Employees' Assets
+                    "388ed79b-4d0a-4371-8cc4-b117f698fe1d:second",  // Employees with Multiple Assets (second report of that run, 22-Dec-2026)
                     "b5b9febc-31d2-4f9b-b160-70d4081e1d02",   // Resigned Employees' Assets Without Serial No (09-Dec-2026)
                     "c16ced2c-b891-40d7-9ebc-4f3ca57b9ad1",   // Clearing Agent - Advance vs. Invoice
                     "6c7c9952-5e73-4d6d-b746-678beef613ea",   // Materials without G/L Account (MARA): half width, right of Clearing Agent (10-Dec-2026)
                     "23680fb5-2a0f-4f4b-a5b8-fb00b073a1a0",   // Pending Knock-off - Imported Foreign Vendors
                     "materials"];                               // BOM & Master Data Differences (ZMMBR, 09-Dec-2026)
+const DASH_TRIO = new Set(["388ed79b-4d0a-4371-8cc4-b117f698fe1d", "b5b9febc-31d2-4f9b-b160-70d4081e1d02"]);   // the asset cards
 const dashRank = (id) => { const i = DASH_ORDER.indexOf(id); return i < 0 ? 99 : i; };
 const srcStamp = (s) => s && s.generated_at ? new Date(s.generated_at).toLocaleString("en-GB",
   { timeZone: "Asia/Karachi", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
@@ -56,12 +58,12 @@ async function openSourceExcel(taskId, fileId, btn) {
     saveFile(j.url, j.file_name);                        // 5-minute signed link, audited by the database
   } catch (x) { alert(x.message); } finally { btn.disabled = false; }
 }
-// the discreet source line of a card: "Excel 04 Dec, 01:02 · View source Excel"
+// the discreet source line of a card: "Executed 04 Dec, 01:02 · View source Excel"
 function sourceLine(taskId, s) {
   if (!s) return h("div", { class: "dash-src", text: "No successful Excel yet" });
   const stamp = srcStamp(s);
   return h("div", { class: "dash-src", title: s.executed_by ? `Run by ${s.executed_by}${s.sap_user ? ` (SAP ${s.sap_user})` : ""}` : "" },
-    h("span", { text: stamp ? `Excel ${stamp}` : "Excel" }),
+    h("span", { text: stamp ? `Executed ${stamp}` : "Executed" }),
     s.file_id ? h("button", { type: "button", class: "link rd-open", text: "Details", title: "Open the complete report data",
       onclick: (e) => openReportDetails(taskId, s, (e.currentTarget.closest(".dash-card, section, .card")?.querySelector("h3, h2")?.textContent) || "Report details") }) : null,
     s.file_id ? h("button", { type: "button", class: "link", text: "View source Excel", onclick: (e) => openSourceExcel(taskId, s.file_id, e.currentTarget) }) : null);
@@ -343,7 +345,8 @@ function reportCard(rep) {
   for (const sm of sums) {
     const isAgeing = /ageing|aging/i.test(`${sm.group_label} ${sm.title}`);
     if (sm.rows.length <= 1 && !isAgeing) continue;          // a single total row: the KPI tiles already show it
-    card.append(h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title.replace(/ summary$/i, "") }),
+    card.append(h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: sm.title.replace(/ summary$/i, "")
+        + (rep.companion ? ` (${num(sm.total[0])} employees, ${num((rep.source || {}).row_count)} assets)` : "") }),
       // owner 04-Dec-2026: Insurance Claim ageing = row-wise slab table, no graph
       isAgeing && /insurance claim/i.test(rep.name || "")
         ? ageingTable(sm, { slab: "Ageing Slab", count: "No. of Claims", value: "Claim Value (PKR)", above: "Above 90 Days" })
@@ -477,10 +480,14 @@ function reportSummaries() {
       const items = [...(j.sections || []).map((s) => s.kind === "material_categories"
                         ? { rank: dashRank((s.stages || []).length === 1 ? s.stages[0].task_id : "materials"), name: s.title, el: materialSection(s) }
                         : { rank: dashRank("section"), name: s.title, el: shipmentSection(s) }),
-                     ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.task_id), name: rep.name, el: reportCard(rep) })),
+                     ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.companion ? `${rep.task_id}:second` : rep.task_id), name: rep.name, el: reportCard(rep),
+                       trio: DASH_TRIO.has(rep.task_id) })),
                      ...[await erCard].filter(Boolean).map((el) => ({ rank: dashRank("expense_review"), name: "Expense Review Cockpit", el }))]
         .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
-      box.replaceChildren(...(items.length ? [h("div", { class: "dash-grid" }, ...items.map((x) => x.el))] : []));
+      // the asset cards share one full-width row, but only when all three are shown to this user (22-Dec-2026)
+      const trio = items.filter((x) => x.trio), cards = items.map((x) => x.el);
+      if (trio.length === 3) cards.splice(items.indexOf(trio[0]), 3, h("div", { class: "dash-wide dash-trio" }, ...trio.map((x) => x.el)));
+      box.replaceChildren(...(cards.length ? [h("div", { class: "dash-grid" }, ...cards)] : []));
     } catch (x) { box.replaceChildren(h("div", { class: "notice", text: x.message })); }
   })();
   return box;
