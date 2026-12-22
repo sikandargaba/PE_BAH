@@ -255,13 +255,22 @@ function fttsPrfCard(rep, sm) {
 // owner 21-Dec-2026, Premier Sales To-date (runner 1.12.0 totals pack): one KPI tile per SAP value (Sales, Pending DCs,
 // Pending Orders, Payment for the Month), month to date; never added together (the values differ in kind)
 const PREMIER_ORDER = ["Premier Sales To-date", "Premier Pending DCs", "Premier Pending Orders", "Premier Payment for the Month"];
+const PREMIER_LOOK = [["sales", "teal"], ["truck", "amber"], ["cart", "blue"], ["wallet", "green"]];   // icon, accent (same order)
+// owner 22-Dec-2026: one full-width card per value in a single column, plain comma-separated figures (no "PKR")
+function premierRow(r, i) {
+  const [glyph, tone] = PREMIER_LOOK[i] || ["activity", "teal"], v = r.values[0];
+  return h("div", { class: `prem-kpi ${tone}${v ? "" : " zero"}` },
+    h("span", { class: "prem-icon" }, icon(glyph)),
+    h("div", { class: "prem-name" }, h("div", { class: "prem-label", text: r.group.replace(/^Premier /, "") }),
+      h("div", { class: "prem-sub", text: "Month to date" })),
+    h("div", { class: "prem-value", text: PKR.format(Math.round(v) || 0) }));
+}
 function premierCard(rep, sm) {
   const pos = (g) => { const i = PREMIER_ORDER.indexOf(g); return i < 0 ? 99 : i; };
   const rows = [...sm.rows].sort((a, b) => pos(a.group) - pos(b.group));
   const card = h("section", { class: "dash-card dash-wide" },
     h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
-    h("div", { class: "dash-kpis dash-kpis-4" }, ...rows.map((r) => kpiTile(r.group.replace(/^Premier /, ""),
-      fmtMeasure(sm.measures[0], r.values[0]), "Month to date", r.values[0] ? "" : "zero"))));
+    h("div", { class: "prem-kpis" }, ...rows.map((r) => premierRow(r, pos(r.group)))));
   for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
   for (const x of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${x.title}: ${x.error}` }));
   return card;

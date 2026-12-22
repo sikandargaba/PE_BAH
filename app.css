@@ -414,6 +414,31 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .dash-kpi.hero { border-left: 4px solid var(--accent, var(--text)); }
 .dash-kpi.hero .dash-kpi-value { font-size: 30px; }
 
+/* Premier Sales To-date (22-Dec-2026): four full-width cards in one column; figures share one right edge */
+.prem-kpis { display: grid; gap: var(--s3); }
+.prem-kpi { --tone: var(--teal-700); --tone-bg: var(--teal-50); display: flex; align-items: center; gap: var(--s4);
+            padding: var(--s5) var(--s6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+            box-shadow: var(--shadow-xs); transition: border-color .15s, box-shadow .15s; }
+.prem-kpi:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.prem-kpi.amber { --tone: var(--warn); --tone-bg: var(--warn-bg); }
+.prem-kpi.blue { --tone: var(--info); --tone-bg: var(--info-bg); }
+.prem-kpi.green { --tone: var(--ok); --tone-bg: var(--ok-bg); }
+.prem-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: var(--r-lg);
+             background: var(--tone-bg); color: var(--tone); }
+.prem-icon svg.i { width: 24px; height: 24px; }
+.prem-name { flex: 1 1 auto; min-width: 0; }
+.prem-label { font-size: var(--fs-lg); font-weight: 600; color: var(--text); letter-spacing: -.005em; }
+.prem-sub { margin-top: 2px; font-size: var(--fs-sm); color: var(--muted); }
+.prem-value { flex: none; font-size: 32px; line-height: 1.15; font-weight: 700; color: var(--text); text-align: right;
+              letter-spacing: -.005em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prem-kpi.zero .prem-value { color: var(--faint); }
+@media (max-width: 720px) {
+  .prem-kpi { flex-wrap: wrap; gap: var(--s3); padding: var(--s4); }
+  .prem-icon { width: 40px; height: 40px; }
+  .prem-icon svg.i { width: 20px; height: 20px; }
+  .prem-value { flex: 1 0 100%; font-size: 26px; }
+}
+
 /* ZMMBR material section (09-Dec-2026): category table one column per report + Consolidated */
 .dash-mat-table { max-width: none; }
 .dash-mat-table td.dash-cur, .dash-mat-table th.dash-cur { margin-left: 0; }
