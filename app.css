@@ -425,6 +425,7 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .prem-kpi.amber { --tone: var(--warn); --tone-bg: var(--warn-bg); }
 .prem-kpi.blue { --tone: var(--info); --tone-bg: var(--info-bg); }
 .prem-kpi.green { --tone: var(--ok); --tone-bg: var(--ok-bg); }
+.prem-kpi.violet { --tone: #5925dc; --tone-bg: #f4f3ff; }
 .prem-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: var(--r-lg);
              background: var(--tone-bg); color: var(--tone); }
 .prem-icon svg.i { width: 24px; height: 24px; }

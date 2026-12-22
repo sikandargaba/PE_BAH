@@ -256,15 +256,16 @@ function fttsPrfCard(rep, sm) {
 // one report card: KPI tiles from the first summary's totals, then breakdowns (bars) and ageing (columns)
 // owner 21-Dec-2026, Premier Sales To-date (runner 1.12.0 totals pack): one KPI tile per SAP value (Sales, Pending DCs,
 // Pending Orders, Payment for the Month), month to date; never added together (the values differ in kind)
-const PREMIER_ORDER = ["Premier Sales To-date", "Premier Pending DCs", "Premier Pending Orders", "Premier Payment for the Month"];
-const PREMIER_LOOK = [["sales", "teal"], ["truck", "amber"], ["cart", "blue"], ["wallet", "green"]];   // icon, accent (same order)
+const PREMIER_ORDER = ["Premier Sales To-date", "Premier Pending DCs", "Premier Pending Orders", "Premier Payment for the Month",
+  "Receivable from Premier"];
+const PREMIER_LOOK = [["sales", "teal"], ["truck", "amber"], ["cart", "blue"], ["wallet", "green"], ["receivable", "violet"]];   // icon, accent (same order)
 // owner 22-Dec-2026: one full-width card per value in a single column, plain comma-separated figures (no "PKR")
 function premierRow(r, i) {
   const [glyph, tone] = PREMIER_LOOK[i] || ["activity", "teal"], v = r.values[0];
   return h("div", { class: `prem-kpi ${tone}${v ? "" : " zero"}` },
     h("span", { class: "prem-icon" }, icon(glyph)),
     h("div", { class: "prem-name" }, h("div", { class: "prem-label", text: r.group.replace(/^Premier /, "") }),
-      h("div", { class: "prem-sub", text: "Month to date" })),
+      r.group === "Receivable from Premier" ? null : h("div", { class: "prem-sub", text: "Month to date" })),
     h("div", { class: "prem-value", text: PKR.format(Math.round(v) || 0) }));
 }
 function premierCard(rep, sm) {

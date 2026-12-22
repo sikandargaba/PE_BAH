@@ -811,6 +811,7 @@ async function editPackTask(id) {
       // which this form does not edit (matched by report key); month-end packs have neither and are unchanged
       if (totals && old.sum) s.sum = old.sum;
       if (totals && old.no_data) s.no_data = old.no_data;
+      if (totals && old.fiscal) s.fiscal = old.fiscal;            // 1.13.0: fiscal year field (Receivable from Premier)
       return s;
     });
     const config = { ...cfg, report_kind: "month_end_pack", report_name: f.title.value.trim(), tcode: (sources[0] || {}).tcode || "",
