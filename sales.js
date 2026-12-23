@@ -1,6 +1,6 @@
 // BAH portal - Sales Management & Reporting, Phase 1 (migration 20261212007400) + Phase 2a (migration 20261212007500)
 // + Phase 2b (migration 20261212007600: the daily Export Sales SAP load).
-// Pages: Customer Master - Country Mapping (SAP KNA1 C/R -> country; countries -> cluster) - Cluster Master (8400) - Export Rates Management - Baseline & Budget -
+// Pages: Customer Master - Vendor Master (12600) - Country Mapping (SAP KNA1 C/R -> country; countries -> cluster) - Cluster Master (8400) - Export Rates Management - Baseline & Budget -
 // Export Sales (SAP lines and load runs) - Sales Access (admins).
 // Shown to BAH administrators and to users given a Sales role (viewer / editor / rate_manager). Everything goes through
 // the bah.sm_* database functions; no table is read directly. All text is set with textContent (h()), never parsed as
@@ -860,6 +860,97 @@ function smMaterialForm(m, reload) {
   });
 }
 
+// ------------------------------------------------------------------ page: Vendor Master (migration 12600)
+// BP Number, BP Name, Type of Business from SAP ZVEN (task "Vendor Master (ZVEN)"); Vendor Type is BAH's: BP Number
+// starting with 11 = foreign, all others = local. SAP is the source, so there is no add, edit or upload here.
+let smVenQuery = "", smVenType = "all", smVenPage = 0;
+const SM_VENDOR_TYPE = { foreign: ["Foreign Vendor", "info"], local: ["Local Vendor", "ok"] };
+const SM_VENDOR_BUSY = { queued: "Refresh from SAP is queued - waiting for the BAH runner…", running: "Refresh from SAP is running…",
+                         loading: "SAP has finished - the vendor list is being loaded…" };
+async function smVendorsPage() {
+  const PAGE = 100, POLL_MS = 10000;
+  let st = await smRpc("sm_vendor_status");
+  const kpis = h("div", { class: "kpis" }), note = h("div", {}), out = h("div", {}), pager = h("div", { class: "actions er-pager" });
+  const type = h("select", { "aria-label": "Vendor Type" }, [["all", "All vendors"], ["foreign", "Foreign Vendor"], ["local", "Local Vendor"]]
+    .map(([v, t]) => h("option", { value: v, text: t, selected: smVenType === v })));
+  const search = h("input", { type: "search", value: smVenQuery, placeholder: "Search BP number, name or type of business", "aria-label": "Search vendors" });
+  const refresh = st.can_refresh ? h("button", { class: "primary", text: "Refresh from SAP" }) : null;
+  let debounce = 0, seq = 0;
+  function showStatus() {
+    const c = st.counts || {}, l = st.last_refresh, r = st.refresh || {}, busy = SM_VENDOR_BUSY[r.state];
+    kpis.replaceChildren(erKpi("Total vendors", erNum(c.total)), erKpi("Foreign vendors", erNum(c.foreign), "BP Number starts with 11"),
+      erKpi("Local vendors", erNum(c.local), "All other BP Numbers"),
+      erKpi("Last successful refresh", l ? fmt(l.at).split(",")[0] : "Never", l ? `${fmt(l.at).split(",").pop().trim()} · ${erNum(l.added)} added, ${erNum(l.changed)} updated` : "Not loaded from SAP yet"));
+    const warn = { run_failed: `The last SAP run failed (${fmt(r.at)}). The vendors below are unchanged; see Execution History.`,
+      load_failed: `SAP finished, but its vendor list could not be loaded: ${r.error || "unknown error"}. The vendors below are unchanged.`,
+      no_data: `The last SAP run (${fmt(r.at)}) returned no vendors. The vendors below are unchanged.`,
+      not_set_up: "The SAP extraction (ZVEN) is not set up yet." }[r.state];
+    const odd = l && ((l.conflicts || []).length || l.invalid) ? [
+      (l.conflicts || []).length ? `SAP lists these BP Numbers more than once with different details; the first line is used: ${l.conflicts.join(", ")}.` : "",
+      l.invalid ? `${erNum(l.invalid)} line(s) without a readable BP Number were left out.` : ""].filter(Boolean).join(" ") : "";
+    note.replaceChildren(...[busy ? h("div", { class: "notice", role: "status", text: busy }) : null, warn ? h("div", { class: "notice warn", text: warn }) : null,
+      odd ? h("div", { class: "notice warn", text: odd }) : null].filter(Boolean));
+    if (refresh) refresh.disabled = !!busy;
+    return !!busy;
+  }
+  async function load() {
+    const mine = ++seq;
+    const res = await smRpc("sm_vendors_search", { p_query: smVenQuery || null, p_type: smVenType, p_limit: PAGE, p_offset: smVenPage * PAGE });
+    if (mine !== seq) return;                                              // a newer search is already on its way
+    if (!res.rows.length && res.total && smVenPage) { smVenPage = 0; return load(); }
+    out.replaceChildren(...table([["BP Number", (v) => smCode(v.bp_number)], ["BP Name", (v) => v.bp_name || "—"],
+      ["Type of Business", (v) => v.type_of_business || "—"],
+      ["Vendor Type", (v) => { const [t, c] = SM_VENDOR_TYPE[v.vendor_type]; return h("span", { class: `badge ${c}`, text: t }); }],
+      ["Last changed", (v) => erDate(v.updated_at)],
+      ["", (v) => h("button", { class: "small secondary", text: "History", onclick: () => smHistory("vendor", v.bp_number, `History: ${v.bp_number}`) })]],
+      res.rows, smVenQuery || smVenType !== "all" ? "No vendors match the search." : "No vendors yet."));
+    const from = res.total ? smVenPage * PAGE + 1 : 0, to = Math.min(res.total, (smVenPage + 1) * PAGE);
+    pager.replaceChildren(h("span", { class: "muted", text: `${erNum(from)}-${erNum(to)} of ${erNum(res.total)}` }),
+      h("button", { class: "small secondary", text: "Previous", disabled: smVenPage === 0, onclick: () => { smVenPage--; reload(); } }),
+      h("button", { class: "small secondary", text: "Next", disabled: to >= res.total, onclick: () => { smVenPage++; reload(); } }));
+  }
+  const reload = () => load().catch((x) => out.replaceChildren(h("div", { class: "notice warn", text: x.message })));
+  let polling = false;
+  function watch() {                                                       // until the refresh ends or the page is left
+    if (polling) return;
+    polling = true;
+    const tick = async () => {
+      if (!out.isConnected) { polling = false; return; }
+      const before = st.last_refresh && st.last_refresh.at;
+      try { st = await smRpc("sm_vendor_status"); } catch { setTimeout(tick, POLL_MS * 3); return; }
+      const busy = showStatus(), now = st.last_refresh && st.last_refresh.at;
+      if (now !== before) { erToast("Vendor Master refreshed from SAP."); reload(); }
+      if (busy) setTimeout(tick, POLL_MS); else polling = false;
+    };
+    setTimeout(tick, POLL_MS);
+  }
+  if (refresh) refresh.addEventListener("click", async () => {
+    if (!confirm("Refresh the Vendor Master from SAP (ZVEN) now?\n\nThe report runs with your SAP user. New vendors are added and changed vendors are updated; nothing is deleted.")) return;
+    refresh.disabled = true;
+    try {
+      await smRpc("employee_run_now", { p_task: st.task_id, p_request_key: uid(), p_confirm_live: true });
+      st = await smRpc("sm_vendor_status");
+      if (showStatus()) watch();
+    } catch (x) { erToast(`Not started: ${x.message}`); refresh.disabled = false; }
+  });
+  type.addEventListener("change", () => { smVenType = type.value; smVenPage = 0; reload(); });
+  search.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(() => { smVenQuery = search.value.trim(); smVenPage = 0; reload(); }, 300); });
+  if (showStatus()) watch();
+  await load();
+  return { actions: [smExcelBtn("Vendor Master", smVendorsExportRows), refresh], content: [note, kpis,
+    h("section", { class: "card" }, h("div", { class: "er-toolbar" }, field("Vendor Type", type), search), out, pager)] };
+}
+async function smVendorsExportRows() {
+  const all = [];
+  for (let off = 0; ; off += 1000) {
+    const r = await smRpc("sm_vendors_search", { p_query: smVenQuery || null, p_type: smVenType, p_limit: 1000, p_offset: off });
+    all.push(...r.rows);
+    if (!r.rows.length || all.length >= r.total) break;
+  }
+  return [["BP Number", "BP Name", "Type of Business", "Vendor Type"],
+    ...all.map((v) => [v.bp_number, v.bp_name || "", v.type_of_business || "", SM_VENDOR_TYPE[v.vendor_type][0]])];
+}
+
 // ------------------------------------------------------------------ Export to Excel (all master data pages)
 // Default: every table shown on the page (headed columns only; button columns skipped), stacked in one sheet.
 function smTablesRows(root) {
@@ -900,12 +991,13 @@ async function smCustomersExportRows() {
 }
 const SM_MASTER_NAV = [
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
+  ["sm_vendors", "Vendor Master", "Central vendor list from SAP ZVEN. Vendor Type: BP Number starting with 11 is foreign, all others are local."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under; the cluster of each country."],
   ["sm_materials", "Material Master", "Material No., SAP Material Description and Brand. Standalone master, not used in reports yet."],
   ["sm_clusters", "Cluster Master", "Permanent cluster codes (C01, C02 …) and names used for cluster-wise Export Sales reporting."],
   ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
   ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
 const SM_OPS_NAV = [["sm_export", "Export Sales", "SAP export sales invoices (ZSDCY), loaded daily, and the load history."]];
-const SM_VIEWS = { sm_customers: smCustomersPage, sm_mapping: smMappingPage, sm_clusters: smClustersPage, sm_materials: smMaterialsPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
+const SM_VIEWS = { sm_customers: smCustomersPage, sm_vendors: smVendorsPage, sm_mapping: smMappingPage, sm_clusters: smClustersPage, sm_materials: smMaterialsPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
                    sm_export: smExportSalesPage };
 const SM_ADMIN_VIEWS = { sm_access: smAccessPage };
