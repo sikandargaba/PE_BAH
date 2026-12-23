@@ -269,7 +269,7 @@ async function openModule(m) {
 // [key, label, subtitle] - a string entry is a section heading.
 const TABS = ["My work", ["dashboard", "My Dashboard", "Your tasks, recent runs and report e-mails at a glance."],
   ["tasks", "My Tasks", "Your report tasks and their schedules."],
-  ["runs", "My Jobs", "Every run of your tasks: queued, running, completed and failed."], ["reports", "Reports", "Validated workbooks available to download."],
+  ["runs", "Execution History", "Every run of your tasks, scheduled and manual, with its status and report file."], ["reports", "Reports", "Validated workbooks available to download."],
   ["notifications", "E-mail Notifications", "Report e-mails sent by the cloud BAH for your tasks."],
   "Account", ["sap_credentials", "My Credentials", "Save and test the SAP, PharmEvo portal and e-mail passwords BAH uses for your reports and e-mails."],
   ["profile", "My Profile", "Your account details and BAH password."],
@@ -510,6 +510,13 @@ function nextRun(t) {
   return "—";
 }
 
+// Download buttons for the report files of one run (the database returns only runs the person may see).
+const reportButtons = (o) => (o.report_files || []).filter((f) => f.status === "available").map((f, _, all) =>
+  h("button", { class: "secondary", title: f.file_name, text: all.length > 1 ? f.file_name.replace(/__.*$|\.xlsx$/g, "").replaceAll("_", " ") : "Download", onclick: (e) => download(f.id, e.target) }));
+// How a run was started. The nightly dashboard refresh is stored as a manual run, so it is named separately.
+const RUN_TYPE = { scheduled: "Scheduled", manual: "Manual", relay: "Local BAH" };
+const runType = (o) => (o.dashboard_run ? "Dashboard refresh" : RUN_TYPE[o.kind] || o.kind);
+
 async function taskDetail(t) {
   const runs = await api(`/occurrences?select=id,kind,status,due_at,attempts,max_attempts,completed_at,executions(attempt_no,status,started_at,finished_at,row_count,column_count,validation_status,error_class,error_detail,engine),report_files(id,file_name,status)&task_id=eq.${t.id}&order=due_at.desc&limit=50`);
   const back = h("button", { class: "secondary", text: "Back", onclick: () => render() });
@@ -525,8 +532,7 @@ async function taskDetail(t) {
                  h("div", {}, `#${e.attempt_no} `, badge(e.status), ` ${fmt(e.started_at)} → ${fmt(e.finished_at)}`,
                    e.row_count != null ? (e.status === "succeeded" && e.row_count === 0 ? " · no records found" : ` · ${e.row_count} rows × ${e.column_count} cols`) : "",
                    e.error_class ? h("div", { class: "muted", text: `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` }) : null))],
-              ["Report", (o) => (o.report_files || []).filter((f) => f.status === "available").map((f, _, all) =>
-                 h("button", { class: "secondary", title: f.file_name, text: all.length > 1 ? f.file_name.replace(/__.*$|\.xlsx$/g, "").replaceAll("_", " ") : "Download", onclick: (e) => download(f.id, e.target) }))]],
+              ["Report", reportButtons]],
              runs, "No runs yet.")));
   mainArea().replaceChildren(body);
 }
@@ -869,16 +875,18 @@ const VIEWS = {
                  rows, "No tasks are assigned to you yet.")];
   },
   async runs() {
-    const rows = await api("/occurrences?select=id,kind,status,due_at,attempts,max_attempts,completed_at,executor_id,employee_id,viewer_run,tasks(name,description),executions(attempt_no,status,finished_at,row_count,validation_status,error_class)&order=due_at.desc&limit=100");
-    return table([["Task", (o) => repName(o.tasks)],
+    const rows = await api("/occurrences?select=id,kind,status,due_at,attempts,max_attempts,completed_at,executor_id,employee_id,viewer_run,dashboard_run,tasks(name,description),executions(attempt_no,status,finished_at,row_count,validation_status,error_class),report_files(id,file_name,status)&order=due_at.desc&limit=300");
+    return searchTable("runs", "Search by task, type or status", [["Task", (o) => repName(o.tasks)],
                   ["Run by", (o) => (o.executor_id ? o.executor_id === me.user_id : o.employee_id === me.user_id) ? (o.viewer_run ? "You (Excel only)" : "You") : "Task run (shared)"],
+                  ["Type", runType],
                   ["Due", (o) => fmt(o.due_at)],
-                  ["Type", (o) => o.kind],
+                  ["Completed", (o) => fmt(o.completed_at)],
                   ["Status", (o) => badge(o.status)],
                   ["Last attempt", (o) => { const e = (o.executions || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
                     return e ? h("div", {}, badge(e.status), ` ${e.row_count != null ? rowsText(e) : ""}`,
                                  e.error_class ? h("div", { class: "muted", text: e.error_class }) : null) : "not started"; }],
-                  ["Attempts", (o) => `${o.attempts} / ${o.max_attempts}`]], rows, "No task runs yet.");
+                  ["Attempts", (o) => `${o.attempts} / ${o.max_attempts}`],
+                  ["Report", reportButtons]], rows, "No task runs yet.", "No runs match your search.");
   },
   async reports() {
     const rows = await api("/report_files?select=id,file_name,size_bytes,uploaded_at,retain_until,status,occurrences(due_at,tasks(name,description))&status=eq.available&order=uploaded_at.desc&limit=100");
