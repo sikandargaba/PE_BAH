@@ -276,7 +276,7 @@ function credentialCard(row) {
   }
   if (row.credential_status !== "not_configured") {
     actions.append(h("button", { type: "button", class: "secondary danger", text: "Remove", onclick: async (e) => {
-      if (!confirm(`Remove your saved ${sys} password for ${row.connection || "SAP"}?\n\nBAH can then no longer run ${portal ? "portal" : "SAP"} reports for you until you save it again.`)) return;
+      if (!confirm(`Remove your saved ${sys} password for ${row.connection || "SAP"}?\n\nPharmEvo Hub can then no longer run ${portal ? "portal" : "SAP"} reports for you until you save it again.`)) return;
       e.target.disabled = true;
       try { await rpc("remove_my_sap_credential", { p_connection: row.connection_id }); await refresh(); }
       catch (x) { say("error", x.message); e.target.disabled = false; }

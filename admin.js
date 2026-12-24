@@ -605,7 +605,7 @@ const esSourceText = (c) => { const x = (c || {}).export_sales || {};
 const esNextRun = (t) => nextRun(t);
 // Standard body text (same as bah.es_default_body(), migration 8600); a saved body equal to it is stored empty.
 const ES_DEFAULT_BODY = "Dear colleague,\n\nPlease find below the Export Sales Budget vs Actual, country-wise, for FY {fy} up to {reporting_date}.\n\n"
-  + "{report_tables}\n\nRegards,\nPharmEvo Business Automation Hub";
+  + "{report_tables}\n\nRegards,\nPharmEvo Hub";
 const ES_PLACEHOLDERS = ["{reporting_date}", "{fy}", "{report_tables}"];
 async function editExportSalesTask(id) {
   const t = (await api(`/tasks?select=*&id=eq.${id}`))[0];
