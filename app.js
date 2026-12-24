@@ -267,7 +267,7 @@ async function openModule(m) {
 
 // Navigation: same sections, labels and layout as the local BAH portal (static/js/admin.js / employee.js nav).
 // [key, label, subtitle] - a string entry is a section heading.
-const TABS = ["My work", ["dashboard", "My Dashboard", "Your tasks, recent runs and report e-mails at a glance."],
+const TABS = ["My work", ["dashboard", "My Dashboard", "Your report figures and report e-mails at a glance."],
   ["tasks", "My Tasks", "Your report tasks and their schedules."],
   ["runs", "Execution History", "Every run of your tasks, scheduled and manual, with its status and report file."], ["reports", "Reports", "Validated workbooks available to download."],
   ["notifications", "E-mail Notifications", "Report e-mails sent by the cloud PharmEvo Hub for your tasks."],
@@ -540,56 +540,24 @@ async function taskDetail(t) {
 // Employee dashboard (same card/KPI layout as the admin dashboard; RLS limits every query to the user's own rows).
 async function employeeDashboard() {
   const since = new Date(Date.now() - 7 * 86400000).toISOString();
-  const [tasks, occ, mails, runners, latestRows, creds] = await Promise.all([
-    api("/tasks?select=id,status").then((r) => r.filter((t) => visibleTask(t.id))),
-    api(`/occurrences?select=task_id,status,kind,due_at,tasks(name,description),executions(attempt_no,error_class,error_detail)&due_at=gte.${since}&order=due_at.desc&limit=200`)
+  const [occ, mails] = await Promise.all([
+    api(`/occurrences?select=task_id,status,due_at,tasks(name,description),executions(attempt_no,error_class,error_detail)&status=eq.failed&due_at=gte.${since}&order=due_at.desc&limit=50`)
       .then((r) => r.filter((o) => visibleTask(o.task_id))),
-    api(`/notifications?select=status&created_at=gte.${since}`),
-    api(`/runners?select=name,version,last_seen_at&status=eq.active&employee_id=eq.${me.user_id}`),
-    api("/rpc/release_latest_stable", { method: "POST", body: "{}" }).catch(() => []),
-    myCredentialRows().catch(() => null)]);
+    api(`/notifications?select=status&created_at=gte.${since}`)]);
   const n = (rows, f) => rows.filter(f).length;
   const kpi = (label, value, cls = "") => h("div", { class: `kpi ${cls}` }, h("div", { class: "label", text: label }), h("div", { class: "value", text: String(value) }));
   const group = (title, ...k) => h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "kpis" }, ...k));
-  const r = runners[0] || null, [state, cls] = runnerState(r && r.version, (latestRows || [])[0] || null);
-  const shared = sharedRunnerInUse(creds);
-  const go = (k) => { tab = k; render(); };
-  // SAP credential: status only (the password itself is never returned)
-  const cred = creds && creds.find((c) => c.sap_user_id) || (creds || [])[0] || null;
-  const credCard = creds === null ? null : h("div", { class: "card" }, h("h2", { text: "My SAP credentials" }),
-    cred ? h("dl", { class: "dl" },
-      h("dt", { text: "SAP user ID" }), h("dd", { class: "mono", text: cred.sap_user_id || "not registered" }),
-      h("dt", { text: "SAP password" }), h("dd", {}, credBadge(cred.credential_status)),
-      h("dt", { text: "Connection test" }), h("dd", {}, cred.test_pending ? badge("pending")
-        : testBadge(cred.credential_status === "configured" ? cred.last_test_result : null),
-        cred.credential_status === "configured" && cred.last_test_at ? ` ${fmt(cred.last_test_at)}` : ""))
-      : h("div", { class: "empty", text: "No SAP connection is set up yet." }),
-    h("div", { class: "actions" }, h("button", { class: cred && cred.credential_status === "configured" ? "secondary" : "primary",
-      text: cred && cred.credential_status === "configured" ? "Manage SAP credentials" : "Save my SAP password", onclick: () => go("sap_credentials") })));
-  const failures = occ.filter((o) => o.status === "failed").slice(0, 5);
+  const failures = occ.slice(0, 5);
   const lastError = (o) => { const e = (o.executions || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
     return e && e.error_class ? `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : "—"; };
   return [
     h("div", { class: "card" }, h("h2", { text: `Welcome, ${me.full_name}` }), h("div", { class: "muted", text: me.email || "" })),
     // dashboard KPIs of the reports this user is assigned to or has View-Only access to (the database decides; none -> nothing shown)
     reportSummaries(),
-    h("div", { class: "grid2" },
-      group("My tasks", kpi("Assigned tasks", tasks.length), kpi("Active", n(tasks, (t) => t.status === "active"), "ok")),
-      shared ? group("Where my reports run", kpi("Runner", "shared PharmEvo Hub runner", "ok"), kpi("Your PC", "not needed"))
-        : !r && creds !== null ? group("Where my reports run", kpi("Runner", "shared PharmEvo Hub runner"), kpi("Status", "save your SAP password", "warn"))
-        : group("My runner", kpi("Runner", r ? r.name : "not set up", r ? "ok" : "warn"), kpi("Version", r ? String(r.version || "—").replace(/^cloud-/, "") : "—", cls),
-        kpi("Status", r ? state : "see BAH Runner", cls))),
-    credCard,
     failures.length ? h("div", { class: "card" }, h("h2", { text: "Recent failures" }),
       ...table([["Task", (o) => repName(o.tasks)], ["Due", (o) => fmt(o.due_at)], ["Reason", (o) => lastError(o)]], failures, "")) : null,
-    h("div", { class: "grid2" },
-      group("Runs - last 7 days", kpi("Success", n(occ, (o) => o.status === "succeeded"), "ok"), kpi("Failed", n(occ, (o) => o.status === "failed"), "bad"),
-        kpi("Queued", n(occ, (o) => ["pending", "waiting_retry", "claimed"].includes(o.status)), "warn")),
-      group("Report e-mails - last 7 days", kpi("Sent", n(mails, (m) => m.status === "sent"), "ok"),
-        kpi("Queued", n(mails, (m) => ["queued", "sending"].includes(m.status)), "warn"), kpi("Failed", n(mails, (m) => m.status === "failed"), "bad"))),
-    h("div", { class: "card" }, h("h2", { text: "Recent runs" }),
-      ...table([["Task", (o) => repName(o.tasks)], ["Type", (o) => o.kind === "relay" ? "local PharmEvo Hub run" : o.kind],
-                ["Due", (o) => fmt(o.due_at)], ["Status", (o) => badge(o.status)]], occ.slice(0, 10), "No runs in the last 7 days."))];
+    group("Report e-mails - last 7 days", kpi("Sent", n(mails, (m) => m.status === "sent"), "ok"),
+        kpi("Queued", n(mails, (m) => ["queued", "sending"].includes(m.status)), "warn"), kpi("Failed", n(mails, (m) => m.status === "failed"), "bad"))];
 }
 
 // ------------------------------------------------------------------ My Tasks: the assigned employee's task editor
