@@ -364,6 +364,18 @@ function reportCard(rep) {
 }
 
 // the shipment section: three stage cards side by side, then ONE ageing comparison of the stages (never added up)
+// owner 24-Dec-2026: Invoice Pending shows the GRN Value per currency and the PKR value (GRN Value x Retirement Rate)
+const curText = (c) => `${c.currency} ${PKR.format(Math.round(c.value) || 0)}`;
+function stageValue(st) {
+  if (st.value === null) return h("div", { class: "dash-stage-value", text: "Value not in report" });
+  if (!st.currencies) return h("div", { class: "dash-stage-value", text: pkr(st.value) });
+  const n = st.unrated_lines || 0;
+  return h("div", {}, ...st.currencies.map((c) => h("div", { class: "dash-stage-value", text: curText(c) })),
+    h("div", { class: "dash-stage-value", text: pkr(st.value) }),
+    h("div", { class: "dash-kpi-sub", text: "PKR = GRN Value × Retirement Rate" }),
+    n ? h("div", { class: "dash-note", text: `${num(n)} report ${n === 1 ? "line has" : "lines have"} no Retirement Rate and ${n === 1 ? "is" : "are"} not in the PKR value.` }) : null);
+}
+
 function shipmentSection(sec) {
   const stages = sec.stages || [];
   const tiles = h("div", { class: "dash-stages" }, ...stages.map((st, i) => h("div", { class: `dash-stage s${i + 1}` },
@@ -371,7 +383,7 @@ function shipmentSection(sec) {
     st.error ? h("div", { class: "dash-note", text: st.error }) : h("div", {},
       h("div", { class: "dash-kpi-value", text: num(st.shipments) }),
       h("div", { class: "dash-kpi-sub", text: `unique shipments · ${num(st.lines)} report lines` }),
-      h("div", { class: "dash-stage-value", text: st.value === null ? "Value not in report" : pkr(st.value) })),
+      stageValue(st)),
     sourceLine(st.task_id, st.source))));
   const ok = stages.filter((st) => !st.error);
   const buckets = sec.buckets || [];
@@ -384,7 +396,7 @@ function shipmentSection(sec) {
         fill.style.width = `${a.shipments ? Math.max(4, Math.round(a.shipments / maxCount * 100)) : 0}%`;
         return h("div", { class: "dash-cmp-cell" }, h("div", { class: "dash-bar-track" }, fill),
           h("div", { class: "dash-cmp-val" }, h("strong", { text: num(a.shipments) }),
-            a.value !== null && a.value !== undefined ? h("span", { text: ` · ${pkr(a.value)}` }) : null)); }))));
+            a.value !== null && a.value !== undefined ? h("span", { text: ` · ${[...(a.currencies || []).map(curText), pkr(a.value)].join(" · ")}` }) : null)); }))));
   const card = h("section", { class: "dash-card dash-wide" },
     h("div", { class: "dash-card-head" }, h("h3", { text: sec.title }),
       h("div", { class: "dash-src", text: "GRN → QC Inspection → Invoice" })),
