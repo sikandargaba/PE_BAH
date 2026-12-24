@@ -546,14 +546,15 @@ const visibleTask = (id) => !HIDDEN_TASK_IDS.has(id);
 // under Static Reports (bah.report_templates), dynamic reports under Dynamic Reports (bah.dynamic_reports). Each task
 // references exactly one definition of its own type, and the two types are listed and edited separately here.
 // Display labels only (stored report_kind values are unchanged): short enough to keep the Tasks table on one line.
-const REPORT_KIND_LABEL = { dynamic: "Dynamic report", month_end_pack: "Monthly reporting", expense_review: "Expense review",
+const REPORT_KIND_LABEL = { web_monitor: "Web monitor", dynamic: "Dynamic report", month_end_pack: "Monthly reporting", expense_review: "Expense review",
                             export_sales: "Export Sales" };
 const reportKindTag = (t) => h("span", { class: `badge ${REPORT_KIND_LABEL[t.report_kind] ? "info" : ""}`,
                                          text: REPORT_KIND_LABEL[t.report_kind] || "Static report" });
 const editReport = (t) => t.report_kind === "dynamic" ? editDynamicTask(t.id)
                         : t.report_kind === "month_end_pack" ? editPackTask(t.id)
                         : t.report_kind === "expense_review" ? editCockpitTask(t.id)
-                        : t.report_kind === "export_sales" ? editExportSalesTask(t.id) : editTask(t.id);
+                        : t.report_kind === "export_sales" ? editExportSalesTask(t.id)
+                        : t.report_kind === "web_monitor" ? editWebTask(t.id) : editTask(t.id);
 let showInactiveTasks = false;                       // Admin > Tasks: inactive tasks hidden unless ticked
 async function adminTasks() {
   const [allTasks, people] = await Promise.all([
@@ -573,6 +574,7 @@ async function adminTasks() {
   const sapText = (t) => t.report_kind === "dynamic" ? dynSourceText((t.task_configs || {}).config)
                        : t.report_kind === "month_end_pack" ? packSourceText((t.task_configs || {}).config)
                        : t.report_kind === "export_sales" ? esSourceText((t.task_configs || {}).config)
+                       : t.report_kind === "web_monitor" ? webSourceText((t.task_configs || {}).config)
                        : ((t.task_configs || {}).config || {}).tcode || "—";
   // ONE table for static and dynamic report tasks; the Report type column tells them apart.
   const cols = [["Task", (t) => h("strong", { text: t.name })],
@@ -595,7 +597,10 @@ async function adminTasks() {
                          onclick: () => { tab = "expense_review"; render(); } })
          : h("button", { class: "small", text: "Run Now", disabled: t.status !== "active" || t.execution_mode === "scheduled_only",
                          onclick: () => runNow(t) }),
-       t.report_kind === "expense_review" ? null
+       t.report_kind === "web_monitor" ? h("button", { class: "small secondary", text: "History", onclick: () => taskDetail(t) }) : null,
+       t.report_kind === "web_monitor" ? h("button", { class: "small secondary", text: "Send test", disabled: t.status !== "active",
+         title: "Runs the task now and sends the e-mail only to you, marked [TEST]; nothing is recorded as sent", onclick: () => sendWebTest(t) }) : null,
+       t.report_kind === "expense_review" || t.report_kind === "web_monitor" ? null
          : h("button", { class: "small secondary", text: "Excel only", title: "Run Now without any e-mail: the workbook is only stored under Reports",
                          disabled: t.status !== "active" || t.execution_mode === "scheduled_only", onclick: () => runNow(t, true) }))]];
   const showBox = chk(showInactiveTasks);
@@ -607,6 +612,98 @@ async function adminTasks() {
     content: searchTable("tasks", "Search task, report type, SAP report, schedule or person", cols, tasks,
       "No tasks yet - create the first one.", "No tasks match the search.",
       (t) => [t.description || "", ...(t.task_viewers || []).filter((x) => x.status === "active").map((x) => name(x.employee_id))].join(" ")) };
+}
+
+// ------------------------------------------------------------------ Web monitor task (report_kind 'web_monitor')
+// CBSL, Newspaper, PBS, FBR/SRB and DRAP (migration 13100). The module itself is fixed in task_configs.config.web; this
+// editor changes the schedule, status, recipients, subject and (FBR/SRB) the cutoff date only.
+const WEB_SOURCES = { cbsl_exchange_rate: "Central Bank of Sri Lanka", newspaper_intelligence: "Business Recorder",
+  pbs_monthly_review: "Pakistan Bureau of Statistics", daily_business_intelligence: "FBR, SRB, SECP", drap_regulatory_updates: "DRAP" };
+const webOf = (c) => ((c || {}).web || {});
+const webSourceText = (c) => WEB_SOURCES[webOf(c).module_key] || webOf(c).module_key || "—";
+async function sendWebTest(t) {
+  if (!confirm(`Send a test of "${t.name}"?\n\nThe e-mail goes only to you, marked [TEST]. Nothing is recorded as sent.`)) return;
+  try {
+    await api("/rpc/admin_web_test", { method: "POST", body: JSON.stringify({ p_task: t.id, p_request_key: uid() }) });
+    alert("Test queued. The e-mail reaches you in a few minutes; see History.");
+    taskDetail(t);
+  } catch (x) { alert(`Test refused: ${x.message}`); }
+}
+async function editWebTask(id) {
+  const t = (await api(`/tasks?select=*&id=eq.${id}`))[0];
+  const c = (await api(`/task_configs?select=config,email&task_id=eq.${id}`))[0] || {};
+  const em = { enabled: false, to: [], cc: [], subject: "", hide_recipients: true, notify_success: true, notify_failure: true, ...(c.email || {}) };
+  const sc = (await api(`/schedules?select=*&task_id=eq.${id}`))[0] || null;
+  const asg = await api(`/assignments?select=id,employee_id,status&task_id=eq.${id}`);
+  const web = webOf(c.config), hasCutoff = web.module_key === "daily_business_intelligence";
+  const f = {
+    name: inp(t.name, { maxlength: "120", required: true }),
+    status: sel(t.status, [["active", "Enabled"], ["paused", "Disabled"], ...(["active", "paused"].includes(t.status) ? [] : [[t.status, t.status]])]),
+    on: chk(t.execution_mode !== "manual_only" && sc && sc.status === "active"),
+    freq: sel(sc ? sc.frequency : "daily", [["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]]),
+    time: inp(sc ? sc.run_time.slice(0, 5) : "10:00", { type: "time", required: true }),
+    weekday: sel(String((sc && sc.weekday) || 1), WEEKDAYS.slice(1).map((d, i) => [String(i + 1), d])),
+    mday: inp((sc && sc.month_day) || 1, { type: "number", min: "1", max: "31" }), lastday: chk(sc && sc.last_day_of_month),
+    cutoff: inp((web.settings || {}).cutoff_date || "", { type: "date" }),
+    eon: chk(em.enabled === true), esub: inp(em.subject || "", { maxlength: "300", placeholder: "{subject}" }),
+    hide: chk(em.hide_recipients !== false), nfail: chk(em.notify_failure !== false),
+  };
+  const rTo = emailChips(em.to || [], "name@company.com"), rCc = emailChips(em.cc || [], "Add CC");
+  const sWeek = field("Weekday", f.weekday), sMday = field("Day of month", f.mday), sLast = field("Last day of the month", f.lastday);
+  const sync = () => { const v = f.freq.value; sWeek.hidden = v !== "weekly"; sLast.hidden = v !== "monthly"; sMday.hidden = v !== "monthly" || f.lastday.checked; };
+  for (const el of [f.freq, f.lastday]) el.addEventListener("change", sync);
+  sync();
+  let assignBoxes = [];
+  const save = h("button", { class: "primary", text: "Save changes" });
+  const picker = employeePicker({
+    load: async () => (await api("/profiles?select=id,full_name,email,role,status&order=full_name")).filter((p) => p.status === "active")
+      .map((p) => { const a = asg.find((x) => x.employee_id === p.id); return { p, a, box: { checked: !!(a && a.status === "active") } }; }),
+    onLoaded: (entries) => { assignBoxes = entries; save.disabled = false; }, onChange: () => {} });
+  const err = h("div", { class: "err" });
+  const form = h("form", { class: "task-form", onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = ""; save.disabled = true;
+    try {
+      const to = rTo.values(), cc = rCc.values(), v = f.freq.value;
+      if (rTo.pendingInvalid() || rCc.pendingInvalid()) throw new Error("Correct or remove the invalid e-mail addresses first.");
+      if (!f.name.value.trim()) throw new Error("Task name is required.");
+      if (f.eon.checked && !to.length) throw new Error("E-mail is enabled - add at least one 'To' recipient.");
+      if (hasCutoff && !f.cutoff.value) throw new Error("Enter the cutoff date.");
+      const patch = { email: { ...withoutBcc(em), enabled: f.eon.checked, to, cc, subject: f.esub.value.trim(), hide_recipients: f.hide.checked, notify_failure: f.nfail.checked } };
+      if (hasCutoff && f.cutoff.value !== (web.settings || {}).cutoff_date)
+        patch.config = { ...c.config, web: { ...web, settings: { ...web.settings, cutoff_date: f.cutoff.value } } };
+      await api(`/task_configs?task_id=eq.${id}`, { method: "PATCH", body: JSON.stringify(patch) });
+      await upsert("schedules", { task_id: id, frequency: v, run_time: f.time.value, timezone: "Asia/Karachi", status: f.on.checked ? "active" : "inactive",
+        weekday: v === "weekly" ? Number(f.weekday.value) : null, anchor_date: null,
+        month_day: v === "monthly" && !f.lastday.checked ? Number(f.mday.value) : null, last_day_of_month: v === "monthly" && f.lastday.checked }, "task_id");
+      const mode = f.on.checked ? (t.execution_mode === "scheduled_only" ? "scheduled_only" : "scheduled_and_manual") : "manual_only";
+      await api(`/tasks?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ name: f.name.value.trim(), status: f.status.value, execution_mode: mode }) });
+      for (const { p, a, box: b } of assignBoxes) {
+        if (b.checked && !a) await api("/assignments", { method: "POST", body: JSON.stringify({ task_id: id, employee_id: p.id, created_by: me.user_id }) });
+        else if (a && b.checked !== (a.status === "active"))
+          await api(`/assignments?id=eq.${a.id}`, { method: "PATCH", body: JSON.stringify({ status: b.checked ? "active" : "inactive" }) });
+      }
+      tab = "admin_tasks"; render();
+    } catch (x) { err.textContent = x.message; }
+    finally { save.disabled = false; }
+  } },
+    pageHead(`Edit task: ${t.name}`, `Web monitor - source: ${webSourceText(c.config)}. No SAP is used.`),
+    h("section", { class: "card form-card" }, h("h2", { text: "1. Task" }),
+      h("div", { class: "grid-3" }, field("Task name", f.name), field("Status", f.status, "Disabled: no scheduled run, no Run Now, no e-mail"),
+        hasCutoff ? field("Cutoff date", f.cutoff, "Older publications are ignored") : null)),
+    h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "2. Schedule" }), h("label", { class: "toggle" }, f.on, " Run on schedule")),
+      h("div", { class: "grid-3" }, field("Frequency", f.freq), field("Time (Asia/Karachi)", f.time), sWeek, sMday, sLast)),
+    h("section", { class: "card form-card" }, h("h2", { text: "3. Assigned employees" }), picker.el),
+    h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "4. E-mail" }), h("label", { class: "toggle" }, f.eon, " Send e-mail")),
+      h("div", { class: "grid-1" }, field("To", rTo.el), field("CC", rCc.el),
+        field("Subject", f.esub, "Leave empty for the standard subject. {subject} = the standard subject, {date} = the run date.")),
+      h("div", { class: "grid-2" }, field("Hide recipients from each other", f.hide), field("Send a notice when a run fails", f.nfail)),
+      h("p", { class: "hint", text: "The e-mail is built from the new items found. While e-mail is off, found items are not marked as sent." })),
+    err,
+    h("div", { class: "sticky-actions" }, h("span", { class: "hint", text: "Changes apply to future runs." }),
+      h("div", { class: "actions" }, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => render() }), save)));
+  mainArea().replaceChildren(form);
+  save.disabled = true;
+  picker.start();
 }
 
 // ------------------------------------------------------------------ Export Sales task (report_kind 'export_sales')
@@ -1202,6 +1299,15 @@ function configSummary(c, source) {
 // one run (report, failure or notice); the workbook is only stored under Reports. The task's e-mail settings and
 // schedule are not changed.
 async function runNow(t, excelOnly = false) {
+  if (t.report_kind === "web_monitor") {
+    if (!confirm(`Run "${t.name}" now?\n\nNew items are e-mailed to the task's recipients. Items already sent are not sent again.`)) return;
+    try {
+      await api("/rpc/admin_run_now", { method: "POST", body: JSON.stringify({ p_task: t.id, p_request_key: uid(), p_confirm_live: false }) });
+      alert("Queued. It starts within a few minutes; see History.");
+      taskDetail(t);
+    } catch (x) { alert(`Run Now refused: ${x.message}`); }
+    return;
+  }
   let live = false;
   const mail = excelOnly ? "EXCEL ONLY: no e-mail of any kind is sent for this run (report, failure or notice). The workbook is stored under Reports only. The task's e-mail settings and schedule are not changed."
                          : "The report stays assigned to its employee and its e-mail goes to the task's configured recipients.";

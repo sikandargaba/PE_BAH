@@ -485,7 +485,7 @@ function periodText(rule, customFrom, customTo, now) {
 // A report with no date parameters: the explicit "Not applicable" rule, or neither a date rule nor any date field configured.
 const noDates = (c) => !!c && (c.date_rule === "none" || (!c.date_rule && !(c.date_fields || []).length));
 // Same type badges as the local BAH. Live SAP tasks are executed by the LOCAL BAH on their schedule; the cloud never runs them.
-const TARGETS = { synthetic: ["Synthetic", "info"], fixture: ["Fixture", "warn"], live_sap: ["LIVE SAP", "bad"] };
+const TARGETS = { synthetic: ["Synthetic", "info"], fixture: ["Fixture", "warn"], live_sap: ["LIVE SAP", "bad"], web: ["Web", "info"] };
 const targetBadge = (t) => h("span", { class: `badge ${(TARGETS[t] || ["", ""])[1]}`, text: (TARGETS[t] || [t])[0] });
 
 // Next scheduled run (same rules as the database scheduler, Asia/Karachi = UTC+5, no DST). Live SAP is never scheduled.
@@ -517,8 +517,32 @@ const reportButtons = (o) => (o.report_files || []).filter((f) => f.status === "
 const RUN_TYPE = { scheduled: "Scheduled", manual: "Manual", relay: "Local PharmEvo Hub" };
 const runType = (o) => (o.dashboard_run ? "Dashboard refresh" : RUN_TYPE[o.kind] || o.kind);
 
+// Web monitor (migration 13100): summary + log per run, the items already e-mailed and the old hub's runs (read-only).
+async function webHistory(id) {
+  const [runs, items, old] = await Promise.all([
+    api(`/web_runs?select=occurrence_id,preview,summary,items,mails,log,created_at&task_id=eq.${id}&order=created_at.desc&limit=200`),
+    api(`/web_history?select=external_id,title,published_at,source_url,notified_at&task_id=eq.${id}&order=notified_at.desc&limit=200`),
+    api(`/web_legacy_runs?select=legacy_id,status,triggered_by,started_at,duration_ms,error,recipients,log&task_id=eq.${id}&order=started_at.desc&limit=200`)]);
+  const logBox = (text) => (text ? h("details", {}, h("summary", { text: "Log" }), h("pre", { class: "run-log", text })) : null);
+  const link = (i) => (/^https?:\/\//i.test(i.source_url || "")
+    ? h("a", { href: i.source_url, target: "_blank", rel: "noopener noreferrer", text: i.title || i.external_id }) : i.title || i.external_id);
+  return {
+    result: (o) => { const r = runs.filter((x) => x.occurrence_id === o.id);
+      return r.length ? h("div", {}, ...r.map((x) => h("div", {}, `${x.preview ? "Test · " : ""}${x.items} new item(s) · ${x.mails} e-mail(s)`,
+        x.summary ? h("div", { class: "muted", text: x.summary }) : null, logBox(x.log)))) : "—"; },
+    cards: [
+      h("div", { class: "card" }, h("h2", { text: "Items already e-mailed" }), h("p", { class: "hint", text: "Latest 200. These are never sent again." }),
+        ...table([["Sent", (i) => fmt(i.notified_at)], ["Item", link], ["Published", (i) => i.published_at || "—"]], items, "Nothing sent yet.")),
+      old.length ? h("div", { class: "card" }, h("h2", { text: "Runs in the old Automation Hub" }), h("p", { class: "hint", text: "Latest 200, read-only." }),
+        ...table([["Started", (r) => fmt(r.started_at)], ["Trigger", (r) => r.triggered_by || "—"], ["Status", (r) => badge(r.status)],
+          ["Seconds", (r) => (r.duration_ms == null ? "—" : String(Math.round(r.duration_ms / 1000)))],
+          ["E-mailed to", (r) => String((r.recipients || []).length)], ["Details", (r) => h("div", {}, r.error || "", logBox(r.log)) ]], old, "")) : null].filter(Boolean),
+  };
+}
+
 async function taskDetail(t) {
   const runs = await api(`/occurrences?select=id,kind,status,due_at,attempts,max_attempts,completed_at,executions(attempt_no,status,started_at,finished_at,row_count,column_count,validation_status,error_class,error_detail,engine),report_files(id,file_name,status)&task_id=eq.${t.id}&order=due_at.desc&limit=50`);
+  const web = t.report_kind === "web_monitor" ? await webHistory(t.id) : null;
   const back = h("button", { class: "secondary", text: "Back", onclick: () => render() });
   const body = h("div", {}, pageHead(t.name, t.description || "", back),
     h("div", { class: "card" }, h("dl", { class: "dl" },
@@ -532,8 +556,9 @@ async function taskDetail(t) {
                  h("div", {}, `#${e.attempt_no} `, badge(e.status), ` ${fmt(e.started_at)} → ${fmt(e.finished_at)}`,
                    e.row_count != null ? (e.status === "succeeded" && e.row_count === 0 ? " · no records found" : ` · ${e.row_count} rows × ${e.column_count} cols`) : "",
                    e.error_class ? h("div", { class: "muted", text: `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` }) : null))],
-              ["Report", reportButtons]],
-             runs, "No runs yet.")));
+              web ? ["Result", (o) => web.result(o)] : ["Report", reportButtons]],
+             runs, "No runs yet.")),
+    ...(web ? web.cards : []));
   mainArea().replaceChildren(body);
 }
 
@@ -566,7 +591,7 @@ async function employeeDashboard() {
 // "run on schedule" switch and the assigned employees are shown read-only: only an administrator can change them.
 const MY_FREQS = { standard: [["daily", "Daily"], ["weekly", "Weekly"], ["fortnightly", "Every 14 days"], ["monthly", "Monthly"]],
                    dynamic: [["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]], month_end_pack: [["monthly", "Monthly"]] };
-const MY_KIND = { standard: "Static report", dynamic: "Dynamic report", month_end_pack: "Monthly reporting" };   // display only
+const MY_KIND = { standard: "Static report", dynamic: "Dynamic report", month_end_pack: "Monthly reporting", web_monitor: "Web monitor" };   // display only
 // Second report of a task (e.g. "Employees with Multiple Assets"): the Asset Codes left out BEFORE assets are counted.
 // Read and saved by bah.task_exclusions / bah.save_task_exclusions (administrators and the task's assignees).
 // Returns {el, save(taskId)}; el is empty for every task without an exclusion list.
@@ -642,7 +667,7 @@ async function editMyTask(id) {
   const em = t.email || {}, sc = t.schedule && t.schedule.status !== "inactive" ? t.schedule : null;
   const excl = await exclusionsSection(t.report_kind === "dynamic" ? id : null);
   const rules = await exclusionRulesSection(t.report_kind === "dynamic" ? id : null);
-  const kind = MY_FREQS[t.report_kind] ? t.report_kind : "standard", pack = kind === "month_end_pack";
+  const kind = MY_FREQS[t.report_kind] ? t.report_kind : "standard", pack = kind === "month_end_pack", web = t.report_kind === "web_monitor";
   const ro = (value) => inp(value, { disabled: true, readonly: true });
   const f = {
     name: inp(t.name, { maxlength: "120", required: true }),
@@ -704,15 +729,15 @@ async function editMyTask(id) {
       h("div", { class: "grid-2" },
         field("Task name", f.name, "Your own name for this task."),
         field("Report", ro(t.report), "Set by an administrator."),
-        field("Report type", ro(MY_KIND[kind])),
+        field("Report type", ro(MY_KIND[web ? "web_monitor" : kind])),
         field("Assigned employees", assignees, "Only an administrator can change the assigned employees."),
         field("Runs on schedule", ro(t.scheduled_live_enabled ? "Yes" : "No - manual runs only (an administrator sets the execution mode)")))),
     h("section", { class: "card form-card" }, h("h2", { text: "2. Schedule" }),
       h("div", { class: "grid-3" }, field("Frequency", f.freq), sTime, sWeek, sAnchor, sMday, sLast), schedHint),
     h("section", { class: "card form-card" }, h("h2", { text: "3. E-mail" }),
-      h("div", { class: "grid-2" }, field("Send e-mail", f.eon), field("Delivery format", f.efmt)),
+      h("div", { class: "grid-2" }, field("Send e-mail", f.eon), web ? null : field("Delivery format", f.efmt)),
       h("div", { class: "grid-1" }, field("To", rTo.el), field("CC", rCc.el), h("p", { class: "hint", text: BCC_NOTE })),
-      h("div", { class: "grid-1" }, field("Subject", f.esub), field("Body", f.ebody)),
+      h("div", { class: "grid-1" }, field("Subject", f.esub, web ? "Leave empty for the standard subject." : undefined), web ? null : field("Body", f.ebody)),
       h("div", { class: "grid-2" }, field("E-mail when the report succeeds", f.nsucc), field("E-mail when the report fails", f.nfail)),
       h("div", { class: "grid-1" }, field("Failure subject", f.fsub), field("Failure body", f.fbody))),
     excl.el,
@@ -733,10 +758,10 @@ function runNowCell(t, ctx, openRun, extra = null, viewOnly = false) {
   const manual = t.status === "active" && t.execution_mode !== "scheduled_only";
   // View-Only users: no Run Now (it e-mails the recipients) - Excel only with their own SAP user
   const btn = manual && !viewOnly ? h("button", { class: "small", text: "Run Now", disabled: !!openRun, onclick: () => runNowSelf(t, ctx, btn, status) }) : null;
-  const xl = manual ? h("button", { class: "small secondary", text: "Excel only", disabled: !!openRun,
+  const xl = manual && t.execution_target !== "web" ? h("button", { class: "small secondary", text: "Excel only", disabled: !!openRun,
     title: "Run with your own SAP user; no e-mail is sent - the Excel file appears under Reports",
     onclick: () => excelOnlySelf(t, ctx, xl, status, viewOnly) }) : null;
-  if (openRun) watchRun(openRun.id, btn || xl, status, ctx.shared);
+  if (openRun) watchRun(openRun.id, btn || xl, status, t.execution_target === "web" ? "web" : ctx.shared);
   return h("div", {}, h("div", { class: "actions" }, details, edit, btn, xl, extra), status);
 }
 
@@ -768,7 +793,7 @@ Start now?`)) return;
 async function runNowSelf(t, ctx, btn, status) {
   const live = t.execution_target === "live_sap";
   const say = (cls, text) => { status.className = cls; status.textContent = text; };
-  if (!ctx.shared) {               // personal runner on the employee's PC (the shared runner is checked by the database)
+  if (!ctx.shared && t.execution_target !== "web") {               // personal runner on the employee's PC (the shared runner is checked by the database)
     if (!ctx.runner) return say("error", "No BAH Runner is registered for you - install it from BAH Runner first.");
     if (!ctx.online) return say("error", "Your BAH Runner is offline. Start it with Start BAH Runner on your PC, then try again.");
     if (live && !ctx.runner.live_permitted) return say("error", "Your BAH Runner was not started for live SAP. Restart it with Start BAH Runner, then try again.");
@@ -797,8 +822,8 @@ function watchRun(occurrenceId, btn, status, shared = false) {
     catch { setTimeout(tick, 10000); return; }
     const e = ((o && o.executions) || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
     const s = o ? o.status : "pending";
-    if (s === "pending" || s === "waiting_retry") say("hint", shared ? "Queued - waiting for the shared PharmEvo Hub runner…" : "Queued - waiting for your BAH Runner to pick it up…");
-    else if (s === "claimed") say("hint", shared ? "Running on the shared PharmEvo Hub runner…" : "Running on your PC - keep Start BAH Runner open…");
+    if (s === "pending" || s === "waiting_retry") say("hint", shared === "web" ? "Queued - it starts within a few minutes…" : shared ? "Queued - waiting for the shared PharmEvo Hub runner…" : "Queued - waiting for your BAH Runner to pick it up…");
+    else if (s === "claimed") say("hint", shared === "web" ? "Running…" : shared ? "Running on the shared PharmEvo Hub runner…" : "Running on your PC - keep Start BAH Runner open…");
     else if (s === "succeeded") { say("hint ok-text", e && e.row_count === 0 ? "Completed - no matching records were found for the selected parameters (this is not an error)."
                                                           : `Completed${e && e.row_count != null ? ` - ${e.row_count} rows` : ""}. See Execution History and Reports.`); if (btn) btn.disabled = false; return; }
     else if (s === "failed") { say("error", `Failed${e && e.error_class ? `: ${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : ""}. No automatic retry.`); if (btn) btn.disabled = false; return; }
