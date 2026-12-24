@@ -2,7 +2,7 @@
 // It keeps exactly the three files below. Supabase requests (SAP, FTTS, financial and user data), sign-in, downloads and
 // the portal's own scripts are never answered from, or written to, this cache. Change CACHE when one of the files changes.
 "use strict";
-const CACHE = "bah-offline-2";
+const CACHE = "bah-offline-3";
 const FILES = ["offline.html", "offline.css", "icons/icon-192.png"];
 const urlOf = (f) => new URL(f, self.registration.scope).href;
 
@@ -31,7 +31,7 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let m = {};
   try { m = e.data.json() || {}; } catch { /* a notification must be shown for every push */ }
-  e.waitUntil(self.registration.showNotification(String(m.title || "BAH"), { body: String(m.body || "Open BAH to see what is new."),
+  e.waitUntil(self.registration.showNotification(String(m.title || "PharmEvo Hub"), { body: String(m.body || "Open PharmEvo Hub to see what is new."),
     icon: urlOf("icons/icon-192.png"), tag: String(m.tag || "bah"), data: { open: typeof m.open === "string" ? m.open : "" } }));
 });
 self.addEventListener("notificationclick", (e) => {

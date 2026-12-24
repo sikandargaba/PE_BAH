@@ -25,7 +25,7 @@
   function sealSapPassword(target, password) { return seal(target, password, AAD_RE, "the shared runner", "SAP password"); }
   // 21-Dec-2026 My Credentials: an e-mail password, sealed the same way for the GitHub mail relay's key
   // (target = bah.my_mail_seal_target(...), aad = "bah-mail-v1|<employee>|<e-mail address>").
-  function sealMailPassword(target, password) { return seal(target, password, MAIL_AAD_RE, "the BAH mail relay", "e-mail password"); }
+  function sealMailPassword(target, password) { return seal(target, password, MAIL_AAD_RE, "the PharmEvo Hub mail relay", "e-mail password"); }
 
   async function seal(target, password, aadRe, holder, what) {
     if (!root.crypto || !crypto.subtle) throw new Error("This browser cannot encrypt securely - use a current Edge or Chrome.");

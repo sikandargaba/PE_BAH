@@ -12,7 +12,7 @@ const ER_STEPS = [
   ["open_tcode", "Open ZKSB1 (no variant)"], ["enter_dates", "Enter Posting Date from / to"],
   ["execute", "Execute report (F8)"], ["soft_warning", "SAP warning confirmed (Enter)"], ["report_ready", "Report displayed"],
   ["export", "Export to spreadsheet"], ["validate", "Check exported columns"], ["process", "Exclude zero values, group combinations"],
-  ["upload", "Send result to BAH"], ["match", "Match against the whitelist"], ["complete", "Completed"]];
+  ["upload", "Send result to PharmEvo Hub"], ["match", "Match against the whitelist"], ["complete", "Completed"]];
 const ER_STATE_MARK = { done: "✓", running: "", warning: "!", failed: "✕", skipped: "–", pending: "", unreached: "–" };
 const ER_STATUS_BADGE = { queued: "info", running: "info", succeeded: "ok", failed: "bad", cancelled: "" };
 const ER_POLL_MS = 2000;
@@ -98,7 +98,7 @@ async function erReviewTab(ctx, show) {
   const problems = [];
   if (!ctx.task_id) problems.push("The Expense Review Cockpit task is not set up yet.");
   else if (!ctx.task_active) problems.push("The Expense Review Cockpit task is inactive (Admin > Tasks).");
-  if (!ctx.live_manual_enabled) problems.push("Live SAP runs are switched off by the BAH administrator.");
+  if (!ctx.live_manual_enabled) problems.push("Live SAP runs are switched off by the PharmEvo Hub administrator.");
   for (const p of ctx.readiness || []) problems.push(`SAP: ${p}`);
 
   const period = h("select", { "aria-label": "Reporting period" },

@@ -40,8 +40,8 @@ function pageHead(title, sub, ...actions) {
   return h("div", { class: "page-head" }, h("h1", { text: title }), h("div", { class: "actions" }, actions),
     sub ? h("div", { class: "sub", text: sub }) : null);
 }
-const BRAND = (small) => h("div", { class: "brand" }, h("img", { src: "logo.svg", alt: "" }),
-  h("div", {}, "BAH – Business Automation Hub", small ? h("small", { text: small }) : null));
+const BRAND = (small) => h("div", { class: "brand" }, h("img", { src: "pharmevo-logo.png", alt: "PharmEvo" }),
+  h("div", {}, "PharmEvo Hub", h("small", { text: small || "Business Automation & Reporting" })));
 const ROLE_LABEL = () => (me && me.is_admin ? "Administrator" : "Employee");
 // One sign-in page for everyone: nothing about any person or role is shown before sign-in.
 function authPanel(title, form, ...extra) {
@@ -83,7 +83,7 @@ async function api(path, opts = {}) {
 }
 // Sign-ins end after 12 hours without use, after 7 days, or with "Sign out all devices" (migration 9900).
 const ENDED = "Your session has ended. Please sign in again.";
-const OFFLINE = "BAH could not be reached. Check the connection and try again.";
+const OFFLINE = "PharmEvo Hub could not be reached. Check the connection and try again.";
 function signOutLocal(message) { saveSession(null); me = null; document.querySelectorAll(".overlay").forEach((o) => o.remove()); renderLogin(message); }
 // A session ended elsewhere: the database already refuses it, so pages would only look empty. Checked whenever a page opens.
 async function checkSession() {
@@ -122,19 +122,19 @@ function renderForgotPassword(prefill = "") {
     const v = email.value.trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { msg.className = "error"; msg.textContent = "Enter your registered e-mail address."; return; }
     btn.disabled = true;
-    let text = "If this e-mail address belongs to an active BAH account, a password reset link is on its way. It works once and expires 1 hour after it is sent.";
+    let text = "If this e-mail address belongs to an active PharmEvo Hub account, a password reset link is on its way. It works once and expires 1 hour after it is sent.";
     try {
       const r = await fetch(`${FN}/password-reset-request`, { method: "POST", headers: { apikey: KEY, "content-type": "application/json" },
                                                               body: JSON.stringify({ email: v }) });
       const j = await r.json().catch(() => ({}));
       if (j && typeof j.message === "string") text = j.message;
     } catch {
-      btn.disabled = false; msg.className = "error"; msg.textContent = "BAH could not be reached. Check the connection and try again."; return;
+      btn.disabled = false; msg.className = "error"; msg.textContent = "PharmEvo Hub could not be reached. Check the connection and try again."; return;
     }
     msg.className = "notice"; msg.textContent = text;
     setTimeout(() => { btn.disabled = false; }, 60000);          // one request per minute from this page
   } },
-    h("p", { class: "hint", text: "Enter the e-mail address you sign in with. You will receive a link to choose a new BAH password. Your SAP credentials saved in BAH are not changed." }),
+    h("p", { class: "hint", text: "Enter the e-mail address you sign in with. You will receive a link to choose a new PharmEvo Hub password. Your SAP credentials saved in PharmEvo Hub are not changed." }),
     h("label", { class: "field" }, "E-mail", email), btn, msg,
     h("p", { class: "hint" }, h("button", { type: "button", class: "link", text: "Back to sign in", onclick: () => renderLogin() })));
   authPanel("Forgot your password?", form); email.focus();
@@ -163,7 +163,7 @@ function renderSetPassword(accessToken) {
   } }, h("label", { class: "field" }, "New password (min. 8, with upper- and lower-case letters, a digit and a symbol)", p1),
      h("label", { class: "field" }, "Repeat", p2),
      h("button", { class: "primary", text: "Save password" }), err);
-  authPanel("Set your BAH password", form);
+  authPanel("Set your PharmEvo Hub password", form);
 }
 
 // Click-to-confirm setup link (#bah_setup=<token hash>, from admin-setup-link / admin-create-user). Opening the
@@ -213,22 +213,22 @@ function renderSafeSetup(tokenHash, opts = {}) {
     } catch (x) {
       p1.value = p2.value = "";
       if (x && x.final) { renderLogin(reset ? "This reset link is invalid, has expired or was already used. Use Forgot your password? again."
-                                            : "This setup link is invalid, has expired or was already used. Ask the BAH administrator for a new one."); return; }
-      err.textContent = "Could not reach BAH. Check the connection and press Save password again.";
+                                            : "This setup link is invalid, has expired or was already used. Ask the PharmEvo Hub administrator for a new one."); return; }
+      err.textContent = "Could not reach PharmEvo Hub. Check the connection and press Save password again.";
     } finally { btn.disabled = false; }
   } }, h("p", { class: "hint", text: reset
-          ? "Choose a new BAH password. The link works once and expires 1 hour after it was sent: it is used when you press Save new password. Your SAP credentials are not changed."
-          : "Choose your BAH password. The link works once and expires 1 hour after it was created: it is used when you press Save password." }),
+          ? "Choose a new PharmEvo Hub password. The link works once and expires 1 hour after it was sent: it is used when you press Save new password. Your SAP credentials are not changed."
+          : "Choose your PharmEvo Hub password. The link works once and expires 1 hour after it was created: it is used when you press Save password." }),
      h("label", { class: "field" }, "New password (min. 8, with upper- and lower-case letters, a digit and a symbol)", p1),
      h("label", { class: "field" }, "Confirm new password", p2), btn, err,
      reset ? null : h("p", { class: "hint", text: "Your SAP and FTTS user IDs and passwords, and your e-mail password, are entered later under My Credentials." }));
-  authPanel(reset ? "Reset your BAH password" : "Set your BAH password", form);
+  authPanel(reset ? "Reset your PharmEvo Hub password" : "Set your PharmEvo Hub password", form);
 }
 
 async function start() {
   me = await api("/rpc/caller_context", { method: "POST", body: "{}" });
   const prof = (await api(`/profiles?select=full_name,email,role&id=eq.${me.user_id}`))[0];
-  if (!prof || me.status !== "active") { signOutLocal(); renderLogin("Account not active for BAH."); return; }
+  if (!prof || me.status !== "active") { signOutLocal(); renderLogin("Account not active for PharmEvo Hub."); return; }
   me.full_name = prof.full_name; me.email = prof.email;
   // Expense Review Cockpit menu entry (administrators and the cockpit task's assignees; false before migration 7200)
   me.er_access = await api("/rpc/er_access", { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
@@ -270,9 +270,9 @@ async function openModule(m) {
 const TABS = ["My work", ["dashboard", "My Dashboard", "Your tasks, recent runs and report e-mails at a glance."],
   ["tasks", "My Tasks", "Your report tasks and their schedules."],
   ["runs", "Execution History", "Every run of your tasks, scheduled and manual, with its status and report file."], ["reports", "Reports", "Validated workbooks available to download."],
-  ["notifications", "E-mail Notifications", "Report e-mails sent by the cloud BAH for your tasks."],
-  "Account", ["sap_credentials", "My Credentials", "Save and test the SAP, PharmEvo portal and e-mail passwords BAH uses for your reports and e-mails."],
-  ["profile", "My Profile", "Your account details and BAH password."],
+  ["notifications", "E-mail Notifications", "Report e-mails sent by the cloud PharmEvo Hub for your tasks."],
+  "Account", ["sap_credentials", "My Credentials", "Save and test the SAP, PharmEvo portal and e-mail passwords PharmEvo Hub uses for your reports and e-mails."],
+  ["profile", "My Profile", "Your account details and PharmEvo Hub password."],
   ["runner", "BAH Runner", "Download, install and update the BAH Runner on your PC."]];
 
 // ------------------------------------------------------------------ icons (Lucide-style line icons, static markup)
@@ -351,7 +351,7 @@ function layout(nav) {
     try { localStorage.setItem("bah.nav.compact", compactNav ? "1" : "0"); } catch { /* private mode */ }
   } }, icon("panel"), h("span", { text: "Collapse menu" }));
   const sidebar = h("aside", { class: "sidebar" },
-    h("div", { class: "sb-brand" }, h("img", { src: "logo.svg", alt: "BAH" }), h("div", { class: "sb-title" }, "BAH", h("small", { text: "Business Automation Hub" }))),
+    h("div", { class: "sb-brand" }, h("div", { class: "sb-logo" }, h("img", { src: "pharmevo-logo.png", alt: "PharmEvo" })), h("div", { class: "sb-title" }, "PharmEvo Hub", h("small", { text: "Business Automation & Reporting" }))),
     h("nav", { class: "sb-nav", "aria-label": "Main" }, groups.map((g) => h("div", { class: "sb-group" }, g.title ? h("div", { class: "sb-section", text: g.title }) : null,
       g.items.map((n) => h("a", { class: n[0] === tab ? "sb-link active" : "sb-link", href: "#", title: n[1], "aria-current": n[0] === tab ? "page" : null,
         onclick: (e) => { e.preventDefault(); go(n[0]); } }, icon(NAV_ICON[n[0]] || "dashboard"), h("span", { text: n[1] })))))),
@@ -367,7 +367,7 @@ function layout(nav) {
     h("button", { type: "button", class: "menu-item", onclick: () => {     // administrators: the Runner package tab
       if (me.is_admin && typeof runnerTab !== "undefined") { runnerTab = "package"; go("admin_runner_mgmt"); } else go("runner"); } },
       icon("runner"), "BAH Runner"),
-    pwa ? h("button", { type: "button", class: "menu-item pwa-install", hidden: !pwa.canInstall(), onclick: () => pwa.install() }, icon("install"), "Install BAH") : null,
+    pwa ? h("button", { type: "button", class: "menu-item pwa-install", hidden: !pwa.canInstall(), onclick: () => pwa.install() }, icon("install"), "Install PharmEvo Hub") : null,
     h("button", { type: "button", class: "menu-item danger", onclick: signOut }, icon("logout"), "Sign out"));
   const profileBtn = h("button", { type: "button", class: "profile-btn", "aria-haspopup": "menu", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } },
     h("div", { class: "avatar sm", text: initials(me.full_name) }), h("div", { class: "who" }, h("strong", { text: me.full_name }), h("small", { text: ROLE_LABEL() })), icon("chevron"));
@@ -380,7 +380,7 @@ function layout(nav) {
     h("div", { class: "crumbs" }, section ? h("span", { text: SECTION_LABEL(section) }) : null, section ? h("span", { class: "sep", text: "/" }) : null,
       h("strong", { text: current ? current[1] : "" })),
     h("div", { class: "spacer" }),
-    h("span", { class: "env-pill", title: "Cloud BAH portal" }, icon("cloud"), h("span", { text: "Cloud" })),
+    h("span", { class: "env-pill", title: "Cloud PharmEvo Hub portal" }, icon("cloud"), h("span", { text: "Cloud" })),
     pwa ? h("button", { type: "button", class: "icon-btn app-refresh", title: "Refresh this page", "aria-label": "Refresh this page", onclick: () => pwa.refresh() }, icon("refresh")) : null,
     bell, h("div", { class: "profile" }, profileBtn, menu));
   // failed e-mails in the last 7 days (the database limits employees to their own)
@@ -514,7 +514,7 @@ function nextRun(t) {
 const reportButtons = (o) => (o.report_files || []).filter((f) => f.status === "available").map((f, _, all) =>
   h("button", { class: "secondary", title: f.file_name, text: all.length > 1 ? f.file_name.replace(/__.*$|\.xlsx$/g, "").replaceAll("_", " ") : "Download", onclick: (e) => download(f.id, e.target) }));
 // How a run was started. The nightly dashboard refresh is stored as a manual run, so it is named separately.
-const RUN_TYPE = { scheduled: "Scheduled", manual: "Manual", relay: "Local BAH" };
+const RUN_TYPE = { scheduled: "Scheduled", manual: "Manual", relay: "Local PharmEvo Hub" };
 const runType = (o) => (o.dashboard_run ? "Dashboard refresh" : RUN_TYPE[o.kind] || o.kind);
 
 async function taskDetail(t) {
@@ -575,8 +575,8 @@ async function employeeDashboard() {
     reportSummaries(),
     h("div", { class: "grid2" },
       group("My tasks", kpi("Assigned tasks", tasks.length), kpi("Active", n(tasks, (t) => t.status === "active"), "ok")),
-      shared ? group("Where my reports run", kpi("Runner", "shared BAH runner", "ok"), kpi("Your PC", "not needed"))
-        : !r && creds !== null ? group("Where my reports run", kpi("Runner", "shared BAH runner"), kpi("Status", "save your SAP password", "warn"))
+      shared ? group("Where my reports run", kpi("Runner", "shared PharmEvo Hub runner", "ok"), kpi("Your PC", "not needed"))
+        : !r && creds !== null ? group("Where my reports run", kpi("Runner", "shared PharmEvo Hub runner"), kpi("Status", "save your SAP password", "warn"))
         : group("My runner", kpi("Runner", r ? r.name : "not set up", r ? "ok" : "warn"), kpi("Version", r ? String(r.version || "—").replace(/^cloud-/, "") : "—", cls),
         kpi("Status", r ? state : "see BAH Runner", cls))),
     credCard,
@@ -588,7 +588,7 @@ async function employeeDashboard() {
       group("Report e-mails - last 7 days", kpi("Sent", n(mails, (m) => m.status === "sent"), "ok"),
         kpi("Queued", n(mails, (m) => ["queued", "sending"].includes(m.status)), "warn"), kpi("Failed", n(mails, (m) => m.status === "failed"), "bad"))),
     h("div", { class: "card" }, h("h2", { text: "Recent runs" }),
-      ...table([["Task", (o) => repName(o.tasks)], ["Type", (o) => o.kind === "relay" ? "local BAH run" : o.kind],
+      ...table([["Task", (o) => repName(o.tasks)], ["Type", (o) => o.kind === "relay" ? "local PharmEvo Hub run" : o.kind],
                 ["Due", (o) => fmt(o.due_at)], ["Status", (o) => badge(o.status)]], occ.slice(0, 10), "No runs in the last 7 days."))];
 }
 
@@ -784,7 +784,7 @@ async function excelOnlySelf(t, ctx, btn, status, viewOnly) {
   const who = viewOnly ? "Only you and the administrators will see the Excel file." : "The Excel file appears under your Reports.";
   if (!confirm(`Excel only for "${t.description || t.name}".
 
-The report runs with YOUR SAP user${ctx.shared ? " on the shared BAH runner" : " on your PC"}. ` +
+The report runs with YOUR SAP user${ctx.shared ? " on the shared PharmEvo Hub runner" : " on your PC"}. ` +
                `No e-mail is sent. ${who}
 
 Start now?`)) return;
@@ -805,7 +805,7 @@ async function runNowSelf(t, ctx, btn, status) {
     if (!ctx.online) return say("error", "Your BAH Runner is offline. Start it with Start BAH Runner on your PC, then try again.");
     if (live && !ctx.runner.live_permitted) return say("error", "Your BAH Runner was not started for live SAP. Restart it with Start BAH Runner, then try again.");
   }
-  const where = ctx.shared ? "on the shared BAH runner with your SAP user and the SAP password saved under My Credentials"
+  const where = ctx.shared ? "on the shared PharmEvo Hub runner with your SAP user and the SAP password saved under My Credentials"
     : "on your own PC with your SAP user; keep Start BAH Runner open and be present for the SAP login";
   if (live && !confirm(`LIVE SAP Run Now for "${t.name}".\n\nThe report runs ${where}.\n\nStart the live run now?`)) return;
   if (!live && !confirm(`Run "${t.name}" now?`)) return;
@@ -829,8 +829,8 @@ function watchRun(occurrenceId, btn, status, shared = false) {
     catch { setTimeout(tick, 10000); return; }
     const e = ((o && o.executions) || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
     const s = o ? o.status : "pending";
-    if (s === "pending" || s === "waiting_retry") say("hint", shared ? "Queued - waiting for the shared BAH runner…" : "Queued - waiting for your BAH Runner to pick it up…");
-    else if (s === "claimed") say("hint", shared ? "Running on the shared BAH runner…" : "Running on your PC - keep Start BAH Runner open…");
+    if (s === "pending" || s === "waiting_retry") say("hint", shared ? "Queued - waiting for the shared PharmEvo Hub runner…" : "Queued - waiting for your BAH Runner to pick it up…");
+    else if (s === "claimed") say("hint", shared ? "Running on the shared PharmEvo Hub runner…" : "Running on your PC - keep Start BAH Runner open…");
     else if (s === "succeeded") { say("hint ok-text", e && e.row_count === 0 ? "Completed - no matching records were found for the selected parameters (this is not an error)."
                                                           : `Completed${e && e.row_count != null ? ` - ${e.row_count} rows` : ""}. See Execution History and Reports.`); if (btn) btn.disabled = false; return; }
     else if (s === "failed") { say("error", `Failed${e && e.error_class ? `: ${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : ""}. No automatic retry.`); if (btn) btn.disabled = false; return; }
@@ -861,8 +861,8 @@ const VIEWS = {
     const withRemarks = await remarksTasks(true);
     const runner = runners[0] || null;
     const ctx = { runner, online: !!runner && Date.now() - new Date(runner.last_seen_at).getTime() < 10 * 60000, shared: sharedRunnerInUse(creds) };
-    const runnerNote = ctx.shared ? h("div", { class: "notice", text: "Your SAP reports run on the shared BAH runner with the SAP password saved under My Credentials - your PC does not need to be on." })
-      : !runner ? h("div", { class: "notice warn", text: creds ? "No SAP password is saved for you yet - save it under My Credentials so BAH can run your SAP reports." : "No BAH Runner is registered for you yet - see BAH Runner to install it. Run Now needs it." })
+    const runnerNote = ctx.shared ? h("div", { class: "notice", text: "Your SAP reports run on the shared PharmEvo Hub runner with the SAP password saved under My Credentials - your PC does not need to be on." })
+      : !runner ? h("div", { class: "notice warn", text: creds ? "No SAP password is saved for you yet - save it under My Credentials so PharmEvo Hub can run your SAP reports." : "No BAH Runner is registered for you yet - see BAH Runner to install it. Run Now needs it." })
       : ctx.online ? h("div", { class: "notice", text: `Your BAH Runner ${runner.name} is online${runner.live_permitted ? " and allowed to run live SAP reports" : ""}.` })
       : h("div", { class: "notice warn", text: `Your BAH Runner ${runner.name} is offline (last seen ${fmt(runner.last_seen_at)}). Start it with Start BAH Runner to use Run Now.` });
     return [runnerNote, ...table([["Report", (t) => h("div", { "data-task": t.id }, h("strong", { text: t.description || t.name }), t.description && t.description !== t.name ? h("div", { class: "muted", text: `Task: ${t.name}` }) : null)],
@@ -932,10 +932,10 @@ async function releaseDownload(path, btn) {
   } catch (x) { alert(x.message); } finally { btn.disabled = false; }
 }
 const REQUIREMENTS = ["Windows 10 or 11 (64-bit), your normal Windows user (no administrator rights needed)",
-  "Internet access to the BAH cloud; office network or Kerio VPN to reach SAP", "About 1 GB free disk space (Python, browser, reports)",
-  "Your BAH portal account, and your SAP user ID registered by the BAH administrator"];
+  "Internet access to the PharmEvo Hub cloud; office network or Kerio VPN to reach SAP", "About 1 GB free disk space (Python, browser, reports)",
+  "Your PharmEvo Hub portal account, and your SAP user ID registered by the PharmEvo Hub administrator"];
 const INSTALL = ["Download the package below and unzip it (e.g. into Downloads).", "Double-click Install-BAH-Runner.cmd - it installs everything for your Windows user.",
-  "First installation only: BAH Runner Setup opens - sign in with your BAH account, confirm your SAP user ID and type your SAP password (stored only in Windows Credential Manager on your PC).",
+  "First installation only: BAH Runner Setup opens - sign in with your PharmEvo Hub account, confirm your SAP user ID and type your SAP password (stored only in Windows Credential Manager on your PC).",
   "Start the runner from the Start menu: Start BAH Runner. Keep the window open while you work.",
   "Updates: use Update BAH Runner (or install the new package the same way) - your registration and SAP password are kept."];
 
@@ -990,8 +990,8 @@ if (pwa) pwa.init({ openModule, keepModuleLink, signedIn: () => Boolean(session 
   // Never run inside a frame (clickjacking of sign-in / SAP password pages). Netlify also sends frame-ancestors 'none';
   // this covers hosts that cannot send headers (GitHub Pages).
   if (window.top !== window.self) {
-    app.replaceChildren(h("div", { class: "auth" }, h("div", { class: "panel" }, h("h1", { text: "BAH must be opened directly" }),
-      h("p", { text: "For your security this page does not work inside another site. Open the BAH portal in its own browser tab." }))));
+    app.replaceChildren(h("div", { class: "auth" }, h("div", { class: "panel" }, h("h1", { text: "PharmEvo Hub must be opened directly" }),
+      h("p", { text: "For your security this page does not work inside another site. Open the PharmEvo Hub portal in its own browser tab." }))));
     return;
   }
   const frag = new URLSearchParams(location.hash.slice(1));
@@ -1008,7 +1008,7 @@ if (pwa) pwa.init({ openModule, keepModuleLink, signedIn: () => Boolean(session 
   if (setupToken !== null) {
     history.replaceState(null, "", location.pathname);   // remove the one-time token from the address bar and history
     if (/^[A-Za-z0-9_-]{20,200}$/.test(setupToken)) renderSafeSetup(setupToken);
-    else renderLogin("This setup link is incomplete. Copy the whole link again, or ask the BAH administrator for a new one.");
+    else renderLogin("This setup link is incomplete. Copy the whole link again, or ask the PharmEvo Hub administrator for a new one.");
     return;
   }
   if (frag.get("access_token") && (frag.get("type") === "recovery" || frag.get("type") === "invite")) {

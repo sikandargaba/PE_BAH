@@ -7,20 +7,20 @@
 
 const TERMS_VERSION = "2026-11";
 const USAGE_POLICY = [
-  "BAH runs SAP reports for you with your own SAP user ID. You may only save your own SAP password.",
-  "Your SAP password is encrypted in this browser for the shared BAH runner before it leaves your PC. Nobody - including BAH administrators - can read it back.",
-  "Reports produced by BAH are company information. Share them only with people entitled to see them.",
-  "Change your password here whenever you change it in SAP. Remove it here if you no longer want BAH to run reports for you.",
-  "Your actions in BAH (sign-in, saved or removed credentials, runs, downloads) are recorded in the audit log.",
-  "Tell the BAH administrator immediately if you suspect misuse of your account.",
+  "PharmEvo Hub runs SAP reports for you with your own SAP user ID. You may only save your own SAP password.",
+  "Your SAP password is encrypted in this browser for the shared PharmEvo Hub runner before it leaves your PC. Nobody - including PharmEvo Hub administrators - can read it back.",
+  "Reports produced by PharmEvo Hub are company information. Share them only with people entitled to see them.",
+  "Change your password here whenever you change it in SAP. Remove it here if you no longer want PharmEvo Hub to run reports for you.",
+  "Your actions in PharmEvo Hub (sign-in, saved or removed credentials, runs, downloads) are recorded in the audit log.",
+  "Tell the PharmEvo Hub administrator immediately if you suspect misuse of your account.",
 ];
 const SAP_TEST_TEXT = {
   ok: "SAP sign-in succeeded.",
   invalid_credentials: "SAP refused the user ID or password - save the correct password and test again.",
   locked: "Your SAP user is locked - ask the SAP team to unlock it, then test again.",
   expired_password: "Your SAP password has expired - change it in SAP, then save the new one here.",
-  unavailable: "SAP was not reachable from the BAH runner - try again later.",
-  network: "Network problem between the BAH runner and SAP - try again later.",
+  unavailable: "SAP was not reachable from the PharmEvo Hub runner - try again later.",
+  network: "Network problem between the PharmEvo Hub runner and SAP - try again later.",
   authorization: "Your SAP user may not use the SAP web GUI - ask the SAP team.",
   error: "The test could not be completed - try again later.",
 };
@@ -29,7 +29,7 @@ const PORTAL_TEST_TEXT = {
   ok: "PharmEvo portal sign-in succeeded.",
   invalid_credentials: "The PharmEvo portal refused the user ID or password - save the correct password and test again.",
   unavailable: "The PharmEvo portal did not respond as expected - try again later.",
-  network: "The PharmEvo portal was not reachable from the BAH runner - try again later.",
+  network: "The PharmEvo portal was not reachable from the PharmEvo Hub runner - try again later.",
   error: "The test could not be completed - try again later.",
 };
 const CRED_STATUS = { configured: ["saved", "ok"], not_configured: ["not saved", "warn"], reenter: ["re-enter required", "bad"] };
@@ -60,7 +60,7 @@ function renderRegistration(s) {
   const out = h("button", { type: "button", class: "secondary", text: "Sign out", onclick: signOutEverywhere });
   if (s.invitation_status !== "pending") {
     const why = s.invitation_status === "expired" ? "Your invitation has expired." : "Your invitation is no longer valid.";
-    authPanel("Complete your registration", h("div", {}, h("div", { class: "notice warn", text: `${why} Ask the BAH administrator for a new invitation.` }), out));
+    authPanel("Complete your registration", h("div", {}, h("div", { class: "notice warn", text: `${why} Ask the PharmEvo Hub administrator for a new invitation.` }), out));
     return;
   }
   const name = h("input", { type: "text", autocomplete: "name", maxlength: "120", required: true, value: s.full_name || "" });
@@ -71,16 +71,16 @@ function renderRegistration(s) {
   const form = h("form", { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = "";
     if (!name.value.trim()) { err.textContent = "Enter your full name."; return; }
-    if (!accept.checked) { err.textContent = "Accept the BAH usage policy to continue."; return; }
+    if (!accept.checked) { err.textContent = "Accept the PharmEvo Hub usage policy to continue."; return; }
     btn.disabled = true;
     try { await rpc("complete_my_registration", { p_full_name: name.value.trim(), p_accept_terms: true, p_terms_version: TERMS_VERSION }); await start(); }
     catch (x) { err.textContent = x.message; btn.disabled = false; }
   } },
-    h("p", { class: "hint", text: `Signed in as ${s.email}. One step left before you can use BAH.` }),
+    h("p", { class: "hint", text: `Signed in as ${s.email}. One step left before you can use PharmEvo Hub.` }),
     h("label", { class: "field" }, "Full name", name),
-    h("div", { class: "field" }, h("strong", { text: `BAH usage policy (version ${TERMS_VERSION})` }),
+    h("div", { class: "field" }, h("strong", { text: `PharmEvo Hub usage policy (version ${TERMS_VERSION})` }),
       h("ul", { class: "policy" }, USAGE_POLICY.map((t) => h("li", { text: t })))),
-    h("label", { class: "field check" }, accept, " I have read and accept the BAH usage policy."),
+    h("label", { class: "field check" }, accept, " I have read and accept the PharmEvo Hub usage policy."),
     h("p", { class: "hint", text: "After registration, open My Credentials to enter your SAP and FTTS user IDs and passwords, and your e-mail password." }),
     btn, err,
     s.invitation_expires_at ? h("p", { class: "hint", text: `Invitation valid until ${fmt(s.invitation_expires_at)}.` }) : null);
@@ -92,8 +92,8 @@ function renderRegistration(s) {
 async function sapCredentialsPage() {
   const [rows, mail] = await Promise.all([myCredentialRows(), optionalRpc("my_mail_credential_status", {}, null)]);
   const mailCard = mail ? [mailCredentialCard(mail)] : [];                       // null: e-mail credentials not available yet
-  if (rows === null) return [h("div", { class: "notice", text: "SAP passwords are currently stored by the BAH Runner on your own PC (BAH Runner Setup). Saving them here becomes available when the shared BAH runner is enabled." }), ...mailCard];
-  if (!rows.length) return [h("div", { class: "notice warn", text: "No SAP connection is set up in BAH yet." }), ...mailCard];
+  if (rows === null) return [h("div", { class: "notice", text: "SAP passwords are currently stored by the BAH Runner on your own PC (BAH Runner Setup). Saving them here becomes available when the shared PharmEvo Hub runner is enabled." }), ...mailCard];
+  if (!rows.length) return [h("div", { class: "notice warn", text: "No SAP connection is set up in PharmEvo Hub yet." }), ...mailCard];
   return [h("div", { class: "notice", text: "Your passwords are encrypted in this browser before they are sent. They are never shown again - not to you and not to administrators. Re-enter a password here whenever you change it." }),
           ...rows.map(credentialCard), ...mailCard];
 }
@@ -104,10 +104,10 @@ async function sapCredentialsPage() {
 // when the mail server refuses it) BAH's own mailbox sends, as before.
 const MAIL_TEST_TEXT = {
   ok: "E-mail sign-in succeeded. Your report e-mails are sent from this address.",
-  invalid_credentials: "The mail server refused the e-mail address or password - save the correct password and test again. Until then your e-mails are sent from the BAH mailbox.",
+  invalid_credentials: "The mail server refused the e-mail address or password - save the correct password and test again. Until then your e-mails are sent from the PharmEvo Hub mailbox.",
   unavailable: "The mail server did not answer - try again later.",
-  network: "The mail server was not reachable from the BAH mail relay - try again later.",
-  relay_not_ready: "The BAH mail relay cannot use saved e-mail passwords yet - ask the BAH administrator.",
+  network: "The mail server was not reachable from the PharmEvo Hub mail relay - try again later.",
+  relay_not_ready: "The PharmEvo Hub mail relay cannot use saved e-mail passwords yet - ask the PharmEvo Hub administrator.",
   error: "The test could not be completed - try again later.",
 };
 const MAIL_STATUS = { configured: ["saved", "ok"], not_configured: ["not saved", "warn"], reenter: ["re-enter required", "bad"], auth_failed: ["refused by mail server", "bad"] };
@@ -130,8 +130,8 @@ function mailCredentialCard(st) {
     h("dt", { text: "Connection test" }), h("dd", {}, st.test_pending ? badge("pending") : testBadge(result),
       result && st.last_test_at ? ` ${fmt(st.last_test_at)}` : ""),
     st.last_used_at ? h("dt", { text: "Last e-mail sent" }) : null, st.last_used_at ? h("dd", { text: fmt(st.last_used_at) }) : null));
-  if (status === "not_configured") card.append(h("div", { class: "notice", text: "Save your own e-mail address and password so the report e-mails of your runs are sent from your own mailbox. Until then they are sent from the BAH mailbox." }));
-  if (status === "reenter") card.append(h("div", { class: "notice warn", text: "The BAH mail relay received a new key, so your saved e-mail password can no longer be used. Enter it again." }));
+  if (status === "not_configured") card.append(h("div", { class: "notice", text: "Save your own e-mail address and password so the report e-mails of your runs are sent from your own mailbox. Until then they are sent from the PharmEvo Hub mailbox." }));
+  if (status === "reenter") card.append(h("div", { class: "notice warn", text: "The PharmEvo Hub mail relay received a new key, so your saved e-mail password can no longer be used. Enter it again." }));
   if (result && result !== "ok") card.append(h("div", { class: "notice warn", text: MAIL_TEST_TEXT[result] || MAIL_TEST_TEXT.error }));
   if (result === "ok" && status === "configured") card.append(h("div", { class: "hint ok-text", text: MAIL_TEST_TEXT.ok }));
   if (!st.relay_ready) { card.append(h("div", { class: "notice warn", text: MAIL_TEST_TEXT.relay_not_ready })); return card; }
@@ -176,14 +176,14 @@ function mailCredentialCard(st) {
   }
   if (status !== "not_configured") {
     actions.append(h("button", { type: "button", class: "secondary danger", text: "Remove", onclick: async (e) => {
-      if (!confirm("Remove your saved e-mail password?\n\nYour report e-mails are then sent from the BAH mailbox again.")) return;
+      if (!confirm("Remove your saved e-mail password?\n\nYour report e-mails are then sent from the PharmEvo Hub mailbox again.")) return;
       e.target.disabled = true;
       try { await rpc("remove_my_mail_credential"); await refresh(); }
       catch (x) { say("error", x.message); e.target.disabled = false; }
     } }));
   }
   if (st.test_pending) {
-    say("hint", "Testing: the BAH mail relay signs in to your mailbox and signs out again (nothing is sent). This usually takes 1-3 minutes…");
+    say("hint", "Testing: the PharmEvo Hub mail relay signs in to your mailbox and signs out again (nothing is sent). This usually takes 1-3 minutes…");
     setTimeout(() => { if (card.isConnected) refresh(); }, 10000);
   }
   card.append(actions, form, msg);
@@ -212,7 +212,7 @@ function credentialCard(row) {
       result && row.last_test_at ? ` ${fmt(row.last_test_at)}` : "")));
   if (!haveId) {
     if (row.sap_user_id) {                         // registered but disabled/invalid: only the administrator can change it
-      card.append(h("div", { class: "notice warn", text: `Your ${sys} user ID is not active in BAH. Ask the BAH administrator to check it.` }));
+      card.append(h("div", { class: "notice warn", text: `Your ${sys} user ID is not active in PharmEvo Hub. Ask the PharmEvo Hub administrator to check it.` }));
       return card;
     }
     // No SAP User ID yet (e.g. the BAH password was set with "Forgot your password?", which does not ask for it): the
@@ -234,7 +234,7 @@ function credentialCard(row) {
         h("div", { class: "actions" }, saveId)), msg);
     return card;
   }
-  if (row.credential_status === "reenter") card.append(h("div", { class: "notice warn", text: "The shared BAH runner received a new key, so your saved password can no longer be used. Enter it again." }));
+  if (row.credential_status === "reenter") card.append(h("div", { class: "notice warn", text: "The shared PharmEvo Hub runner received a new key, so your saved password can no longer be used. Enter it again." }));
   if (result && result !== "ok") card.append(h("div", { class: "notice warn", text: TEXT[result] || TEXT.error }));
   if (result === "ok") card.append(h("div", { class: "hint ok-text", text: TEXT.ok }));
 
@@ -283,8 +283,8 @@ function credentialCard(row) {
     } }));
   }
   if (row.test_pending) {
-    say("hint", portal ? "Testing: the shared BAH runner signs in to the PharmEvo portal with your user and signs out again (no report is opened)…"
-                      : "Testing: the shared BAH runner signs in to SAP with your user and signs out again (nothing is changed in SAP)…");
+    say("hint", portal ? "Testing: the shared PharmEvo Hub runner signs in to the PharmEvo portal with your user and signs out again (no report is opened)…"
+                      : "Testing: the shared PharmEvo Hub runner signs in to SAP with your user and signs out again (nothing is changed in SAP)…");
     setTimeout(() => { if (card.isConnected) refresh(); }, 5000);
   }
   card.append(actions, form, msg);
@@ -295,7 +295,7 @@ function credentialCard(row) {
 function signOutEverywhere() {
   const msg = h("div", { class: "error" });
   const btn = h("button", { class: "secondary danger", text: "Sign out all devices", onclick: async () => {
-    if (!confirm("Sign out of BAH on every computer and phone, including this one?\n\nScheduled reports and the BAH Runner continue.")) return;
+    if (!confirm("Sign out of PharmEvo Hub on every computer and phone, including this one?\n\nScheduled reports and the BAH Runner continue.")) return;
     btn.disabled = true; msg.textContent = "";
     try {
       await optionalRpc("push_unsubscribe", {}, 0);                         // no notifications either
@@ -305,7 +305,7 @@ function signOutEverywhere() {
     } catch (x) { msg.textContent = x instanceof TypeError ? OFFLINE : x.message; btn.disabled = false; }
   } });
   return h("div", { class: "card" }, h("h2", { text: "Signed-in devices" }),
-    h("p", { class: "hint", text: "BAH asks you to sign in again after 12 hours without use and after 7 days. If you lost a phone or used a shared computer, sign out everywhere." }), btn, msg);
+    h("p", { class: "hint", text: "PharmEvo Hub asks you to sign in again after 12 hours without use and after 7 days. If you lost a phone or used a shared computer, sign out everywhere." }), btn, msg);
 }
 // Push notifications on this device (pwa.js). E-mail is always sent, whatever is chosen here.
 function pushCard() {
@@ -322,11 +322,11 @@ function pushCard() {
       on: [hint("On for this device. You are told here when your access rights change."), h("div", { class: "actions" },
         act("Send a test", "secondary", async () => { await rpc("push_test"); return "Test sent. It arrives within about a minute."; }),
         act("Switch off", "secondary danger", () => pwa.pushOff()))],
-      off: [hint("Off for this device. BAH can show a notification here when your access rights change. You always get the e-mail."),
+      off: [hint("Off for this device. PharmEvo Hub can show a notification here when your access rights change. You always get the e-mail."),
         h("div", { class: "actions" }, act("Switch on", "primary", () => pwa.pushOn(me.user_id)))],
-      blocked: [hint("Notifications are blocked for BAH in this browser. Allow them in the browser's site settings, then open this page again. You still get every e-mail.")],
-      install: [hint("On iPhone and iPad, first add BAH to the Home Screen (iOS 16.4 or later) and open it from there. You still get every e-mail.")],
-      unsupported: [hint("This browser cannot show BAH notifications. You still get every e-mail.")] })[s]);
+      blocked: [hint("Notifications are blocked for PharmEvo Hub in this browser. Allow them in the browser's site settings, then open this page again. You still get every e-mail.")],
+      install: [hint("On iPhone and iPad, first add PharmEvo Hub to the Home Screen (iOS 16.4 or later) and open it from there. You still get every e-mail.")],
+      unsupported: [hint("This browser cannot show PharmEvo Hub notifications. You still get every e-mail.")] })[s]);
   }
   show().catch((x) => { msg.textContent = x.message; });
   return h("div", { class: "card", id: "push-card" }, h("h2", { text: "Notifications on this device" }), body, msg);
@@ -339,7 +339,7 @@ async function profilePage() {
   const p1 = h("input", { type: "password", autocomplete: "new-password", minlength: "8", required: true });
   const p2 = h("input", { type: "password", autocomplete: "new-password", minlength: "8", required: true });
   const err = h("div", { class: "error" });
-  const btn = h("button", { class: "primary", text: "Change BAH password" });
+  const btn = h("button", { class: "primary", text: "Change PharmEvo Hub password" });
   const pwForm = h("form", { class: "own", onsubmit: async (e) => {
     e.preventDefault(); err.className = "error"; err.textContent = "";
     const bad = p1.value !== p2.value ? "Passwords differ."
@@ -350,12 +350,12 @@ async function profilePage() {
       const r = await fetch(`${AUTH}/user`, { method: "PUT", headers: { apikey: KEY, authorization: `Bearer ${await token()}`, "content-type": "application/json" },
                                              body: JSON.stringify({ password: p1.value }) });
       if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.msg || j.message || "The password was refused."); }
-      err.className = "hint ok-text"; err.textContent = "BAH password changed.";
+      err.className = "hint ok-text"; err.textContent = "PharmEvo Hub password changed.";
     } catch (x) { err.textContent = x.message; }
     finally { p1.value = p2.value = ""; btn.disabled = false; }
-  } }, h("label", { class: "field" }, "New BAH password (min. 8, with upper- and lower-case letters, a digit and a symbol)", p1),
+  } }, h("label", { class: "field" }, "New PharmEvo Hub password (min. 8, with upper- and lower-case letters, a digit and a symbol)", p1),
      h("label", { class: "field" }, "Repeat", p2), btn, err,
-     h("p", { class: "hint", text: "This is your BAH portal password, not your SAP password. SAP passwords are managed under My Credentials." }));
+     h("p", { class: "hint", text: "This is your PharmEvo Hub portal password, not your SAP password. SAP passwords are managed under My Credentials." }));
   return [
     h("div", { class: "grid2" },
       h("div", { class: "card" }, h("h2", { text: "Account" }), h("dl", { class: "dl" },
@@ -368,8 +368,8 @@ async function profilePage() {
       h("div", { class: "card" }, h("h2", { text: "SAP user IDs" }), creds && creds.length
         ? h("dl", { class: "dl" }, creds.flatMap((c) => [h("dt", { text: c.connection || "SAP" }),
             h("dd", {}, h("span", { class: "mono", text: c.sap_user_id || "not registered" }), " ", credBadge(c.credential_status))]))
-        : h("div", { class: "empty", text: "Registered by the BAH administrator." }))),
-    h("div", { class: "card" }, h("h2", { text: "BAH password" }), pwForm), pushReady ? pushCard() : null, signOutEverywhere()].filter(Boolean);
+        : h("div", { class: "empty", text: "Registered by the PharmEvo Hub administrator." }))),
+    h("div", { class: "card" }, h("h2", { text: "PharmEvo Hub password" }), pwForm), pushReady ? pushCard() : null, signOutEverywhere()].filter(Boolean);
 }
 
 const ACCOUNT_VIEWS = { sap_credentials: sapCredentialsPage, profile: profilePage };

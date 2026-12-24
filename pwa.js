@@ -29,7 +29,7 @@ window.BAH_PWA = (() => {
       : { createScriptURL: (s) => s };
     window.addEventListener("load", () => {
       navigator.serviceWorker.register(policy.createScriptURL("sw.js"), { updateViaCache: "none" })
-        .catch((x) => console.warn("BAH offline page not available:", x.message));
+        .catch((x) => console.warn("PharmEvo Hub offline page not available:", x.message));
     });
   }
 
@@ -104,7 +104,7 @@ window.BAH_PWA = (() => {
   function offerUpdate() {
     // not on the sign-in, setup and reset pages: a reload there would lose the one-time link
     if (document.getElementById("pwa-update") || !document.getElementById("main")) return;
-    document.body.append(h("div", { class: "pwa-bar", id: "pwa-update", role: "status" }, h("span", { text: "A new version of BAH is available." }),
+    document.body.append(h("div", { class: "pwa-bar", id: "pwa-update", role: "status" }, h("span", { text: "A new version of PharmEvo Hub is available." }),
       h("button", { type: "button", class: "primary", text: "Update", onclick: () => { if (mayLeave()) reloadNow(); } })));
   }
   if (enabled) {
@@ -118,7 +118,7 @@ window.BAH_PWA = (() => {
   const connection = () => {
     document.getElementById("pwa-offline")?.remove();
     if (!navigator.onLine) document.body.append(h("div", { class: "pwa-bar offline", id: "pwa-offline", role: "status" },
-      h("span", { text: "No internet connection. BAH continues when you are online again." })));
+      h("span", { text: "No internet connection. PharmEvo Hub continues when you are online again." })));
   };
   window.addEventListener("offline", connection);
   window.addEventListener("online", () => { connection(); checkForUpdate(60000); });
@@ -139,9 +139,9 @@ window.BAH_PWA = (() => {
   window.addEventListener("appinstalled", () => { installPrompt = null; showInstall(); });
   async function install() {
     if (installPrompt) { const p = installPrompt; installPrompt = null; await p.prompt(); showInstall(); return; }
-    dialog("Install BAH on this iPhone or iPad", h("ol", {}, h("li", { text: "Open this page in Safari." }),
+    dialog("Install PharmEvo Hub on this iPhone or iPad", h("ol", {}, h("li", { text: "Open this page in Safari." }),
       h("li", { text: "Tap the Share button." }), h("li", { text: "Choose Add to Home Screen, then tap Add." }),
-      h("li", { text: "Open BAH from the new icon and sign in." })));
+      h("li", { text: "Open PharmEvo Hub from the new icon and sign in." })));
   }
 
   // ---------------------------------------------------------------- downloads
@@ -163,7 +163,7 @@ window.BAH_PWA = (() => {
     dialog("Save file", body);
     try {
       const r = await fetch(url);
-      if (r.ok && offerFile(await r.blob(), name || "BAH report.xlsx", body)) return;
+      if (r.ok && offerFile(await r.blob(), name || "PharmEvo Hub report.xlsx", body)) return;
     } catch { /* link below */ }
     body.replaceChildren(h("p", {}, h("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: "Open the file in Safari" })));
   }
@@ -220,7 +220,7 @@ window.BAH_PWA = (() => {
   function pushStart(user) {
     if (!pushSupported()) return;
     const mine = local.get() === user && Notification.permission === "granted";
-    (mine ? pushRegister() : pushCurrent().then((s) => s && s.unsubscribe())).catch((x) => console.warn("BAH notifications:", x.message));
+    (mine ? pushRegister() : pushCurrent().then((s) => s && s.unsubscribe())).catch((x) => console.warn("PharmEvo Hub notifications:", x.message));
     if (!mine && local.get() && local.get() !== user) local.set(null);
   }
   if (enabled && "serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {   // a notification was tapped

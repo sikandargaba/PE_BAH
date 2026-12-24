@@ -3,4 +3,4 @@ body { display: grid; place-items: center; }
 main { max-width: 340px; padding: 24px; text-align: center; }
 h1 { font-size: 20px; margin: 16px 0 8px; }
 p { color: #667085; margin: 0 0 20px; }
-a { display: inline-block; padding: 10px 20px; border-radius: 8px; background: #0e7c86; color: #fff; font-weight: 600; text-decoration: none; }
+a { display: inline-block; padding: 10px 20px; border-radius: 8px; background: #102b62; color: #fff; font-weight: 600; text-decoration: none; }

@@ -135,7 +135,7 @@ function remarksSettings(saved, columnsOf) {
   body.append(h("div", { class: "grid-2" },
       field("Identifier type", match, "PO number, asset code, material number or GR number."),
       field("Report column with the identifier", column, "Remarks are matched exactly on this column; every line with that identifier gets the remark.")),
-    h("p", { class: "hint", text: 'Adds the column "Remarks (as of dd-Mon-yyyy)" after an upload has been accepted. The assigned employees and administrators upload the remarks with the task\'s Remarks button. Needs BAH runner 1.2.26: until the runner is updated, runs of a task with remarks switched on wait in the queue.' }));
+    h("p", { class: "hint", text: 'Adds the column "Remarks (as of dd-Mon-yyyy)" after an upload has been accepted. The assigned employees and administrators upload the remarks with the task\'s Remarks button. Needs PharmEvo Hub runner 1.2.26: until the runner is updated, runs of a task with remarks switched on wait in the queue.' }));
   sync();
   const el = h("section", { class: "card form-card" }, h("div", { class: "card-head" }, h("h2", { text: "5. Remarks (optional)" }),
     h("label", { class: "toggle" }, on, " Add a Remarks column")), body);

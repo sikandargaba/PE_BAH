@@ -10,7 +10,7 @@
 const SM_MONTHS = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
 const SM_STATUS = { complete: ["Complete", "ok"], needs_country: ["Needs country", "warn"], pending_sap: ["Waiting for SAP", "info"],
                     not_found_in_sap: ["Not found in SAP", "bad"] };
-const SM_SOURCE = { import: "Excel import", manual: "Entered in BAH", sap_kna1: "SAP KNA1" };
+const SM_SOURCE = { import: "Excel import", manual: "Entered in PharmEvo Hub", sap_kna1: "SAP KNA1" };
 const SM_ROLE = { viewer: "Viewer (read only)", editor: "Editor (customers, mapping)", rate_manager: "Rate Manager (+ export rates)" };
 const SM_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
 
@@ -567,7 +567,7 @@ const SM_LINE = { present: ["In SAP", "ok"], missing_from_sap: ["Missing from SA
 const SM_KNA1 = { pending: "—", not_needed: "Not needed", requested: "Requested", succeeded: "Done", failed: "Failed (warning)" };
 const SM_STEP = { runner: "Picked up by the runner", sap_login: "SAP login", open_tcode: "ZSDCY with variant", enter_dates: "Created On dates",
                   execute: "Execute (F8)", report_ready: "Report shown", export: "Spreadsheet export", validate: "Column check",
-                  upload: "Lines sent to BAH", customers: "Customer check", kna1: "SE16 KNA1", apply: "Applied in BAH" };
+                  upload: "Lines sent to PharmEvo Hub", customers: "Customer check", kna1: "SE16 KNA1", apply: "Applied in PharmEvo Hub" };
 let smEsState = "present", smEsQuery = "", smEsFrom = "", smEsTo = "", smEsRun = null, smEsPage = 0;
 const smEsBadge = (map, s) => { const [t, c] = map[s] || [s || "—", ""]; return h("span", { class: `badge ${c}`, text: t }); };
 const smNum = (n, d = 2) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US", { maximumFractionDigits: d }));
@@ -865,7 +865,7 @@ function smMaterialForm(m, reload) {
 // starting with 11 = foreign, all others = local. SAP is the source, so there is no add, edit or upload here.
 let smVenQuery = "", smVenType = "all", smVenPage = 0;
 const SM_VENDOR_TYPE = { foreign: ["Foreign Vendor", "info"], local: ["Local Vendor", "ok"] };
-const SM_VENDOR_BUSY = { queued: "Refresh from SAP is queued - waiting for the BAH runner…", running: "Refresh from SAP is running…",
+const SM_VENDOR_BUSY = { queued: "Refresh from SAP is queued - waiting for the PharmEvo Hub runner…", running: "Refresh from SAP is running…",
                          loading: "SAP has finished - the vendor list is being loaded…" };
 async function smVendorsPage() {
   const PAGE = 100, POLL_MS = 10000;

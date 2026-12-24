@@ -71,7 +71,7 @@ async function adminPeopleV2() {
       try { await fnPost("admin-set-status", { user_id: p.id, status: to, reason }); render(); } catch (x) { alert(x.message); }
     } });
   const signOutBtn = (p) => p.id === me.user_id ? null : h("button", { class: "link", text: "sign out all devices", onclick: async () => {   // own devices: My Profile
-    const reason = prompt(`Sign ${p.full_name} out of BAH on all devices? They can sign in again; reports and the runner continue.\nReason (min. 3 characters):`);
+    const reason = prompt(`Sign ${p.full_name} out of PharmEvo Hub on all devices? They can sign in again; reports and the runner continue.\nReason (min. 3 characters):`);
     if (!reason) return;
     try { const n = await rpc("admin_sign_out_user", { p_user: p.id, p_reason: reason });
           alert(n ? `${p.full_name} was signed out of ${n} session(s).` : `${p.full_name} was not signed in anywhere.`); }
@@ -164,7 +164,7 @@ async function adminCredentials() {
     h("div", { class: "card" }, h("h2", { text: "Saved SAP passwords" }), h("div", { class: "kpis" },
       kpiBox("Saved", n("configured"), "ok"), kpiBox("Re-enter required", n("reenter"), "bad"), kpiBox("Not saved", n("not_configured"), "warn"),
       kpiBox("Last test failed", rows.filter((r) => r.credential_status === "configured" && r.last_test_result && r.last_test_result !== "ok").length, "bad"))),
-    h("div", { class: "notice", text: "Status only. Passwords are encrypted in each employee's browser for the shared BAH runner; nobody - including administrators - can read or reset them here. Employees manage their own under My SAP Credentials." }),
+    h("div", { class: "notice", text: "Status only. Passwords are encrypted in each employee's browser for the shared PharmEvo Hub runner; nobody - including administrators - can read or reset them here. Employees manage their own under My SAP Credentials." }),
     ...table([
       ["Employee", (r) => r.full_name],
       ["Connection", (r) => r.connection || "—"],
@@ -191,7 +191,7 @@ function vmForm(vm, runners, done) {
     try { await rpc("admin_update_vm_host", { p_id: vm ? vm.id : null, p_name: name.value.trim(), p_ip: ip.value.trim(), p_runner: runner.value || null,
                                              p_windows_account: acct.value.trim(), p_notes: notes.value.trim() }); done(); }
     catch (x) { err.textContent = x.message; save.disabled = false; }
-  } }, field("VM name", name), field("IP address", ip), field("BAH runner on this VM", runner), field("Windows account", acct),
+  } }, field("VM name", name), field("IP address", ip), field("PharmEvo Hub runner on this VM", runner), field("Windows account", acct),
      field("Notes", notes), h("p", { class: "hint", text: "No Windows or SAP password is stored: the runner only makes outbound HTTPS calls." }),
      h("div", { class: "actions" }, save, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: done })), err);
 }
@@ -207,7 +207,7 @@ async function adminVms() {
     const toShared = v.runner_mode !== "shared";
     return h("button", { class: toShared ? "primary" : "secondary danger", text: toShared ? "Make this the shared runner" : "Switch to personal runner",
       onclick: async () => {
-        const warn = toShared ? `Make ${v.runner_name} the shared BAH runner?\n\nEmployees can then save their SAP passwords for it, and it runs their reports with their own SAP users.`
+        const warn = toShared ? `Make ${v.runner_name} the shared PharmEvo Hub runner?\n\nEmployees can then save their SAP passwords for it, and it runs their reports with their own SAP users.`
           : `Switch ${v.runner_name} back to a personal runner?\n\nEvery SAP password saved for it becomes unusable: employees must save it again when a shared runner is available.`;
         if (!confirm(warn)) return;
         try { await rpc("admin_set_execution_mode", { p_runner: v.runner_id, p_mode: toShared ? "shared" : "personal" }); render(); } catch (x) { alert(x.message); }
@@ -509,7 +509,7 @@ async function editDynamicReport(id) {
     finally { save.disabled = false; }
   } },
     pageHead(id ? `Edit dynamic report - version ${def.version}` : "New dynamic report",
-      "Several SAP reports, matched and transformed on the shared BAH runner. Schedules, assignees and e-mail are set under Tasks."),
+      "Several SAP reports, matched and transformed on the shared PharmEvo Hub runner. Schedules, assignees and e-mail are set under Tasks."),
     h("section", { class: "card form-card" }, h("h2", { text: "1. Report details" }),
       h("div", { class: "grid-2" }, field("Report name", f.desc, "Shown in task lists, e-mails ({report_name}) and the workbook name."),
         field("Status", f.status), applyRow)),
@@ -661,7 +661,7 @@ async function editDynamicTask(id) {
         field("Execution mode", f.mode), field("Status", f.status), upgradeRow), defInfo),
     h("section", { class: "card form-card" }, h("h2", { text: "2. Schedule" }),
       h("div", { class: "grid-3" }, field("Frequency", f.freq), field("Time (Asia/Karachi)", f.time), sWeek, sMday),
-      h("p", { class: "hint", text: "Runs on the shared BAH runner. Scheduled runs start only after an administrator opts this task in under Settings > Scheduled reports; until then only Run Now works." })),
+      h("p", { class: "hint", text: "Runs on the shared PharmEvo Hub runner. Scheduled runs start only after an administrator opts this task in under Settings > Scheduled reports; until then only Run Now works." })),
     h("section", { class: "card form-card" }, h("h2", { text: "3. Assigned employees" }), picker.el,
       h("p", { class: "hint", text: "SAP is accessed with the run owner's own saved SAP password; each source report uses the same SAP user." })),
     excl.el, rules.el, viewers.el, dash.el,
@@ -869,7 +869,7 @@ async function editPackTask(id) {
         "If any report fails or its Excel export is missing, no e-mail with attachments is sent and the assigned employee is notified." })),
     h("section", { class: "card form-card" }, h("h2", { text: "3. Schedule" }),
       h("div", { class: "grid-3" }, field("Frequency", f.freq), mdayField, timeField),
-      h("p", { class: "hint", text: "Runs on the shared BAH runner (1.2.0 or newer). Scheduled runs start only after an administrator opts this task in under Settings > Scheduled reports." })),
+      h("p", { class: "hint", text: "Runs on the shared PharmEvo Hub runner (1.2.0 or newer). Scheduled runs start only after an administrator opts this task in under Settings > Scheduled reports." })),
     h("section", { class: "card form-card" }, h("h2", { text: "4. Assigned employees" }), picker.el,
       h("p", { class: "hint", text: "SAP is accessed with the run owner's own saved SAP password; the e-mail is sent as that employee's address." })),
     viewers.el, dash.el,
@@ -967,7 +967,7 @@ async function accessModules() {
   return [h("section", { class: "card" },
     h("p", { class: "hint", text: "Read-only overview. Change a role or account on the Users tab, and module access on the Access & assignments tab." }),
     ...table([["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), h("div", { class: "muted", text: `${p.email} · ${p.employee_code}` }))],
-      ["Account", (p) => badge(p.status)], ["BAH role", (p) => (p.role === "admin" ? "Administrator" : "Employee")],
+      ["Account", (p) => badge(p.status)], ["PharmEvo Hub role", (p) => (p.role === "admin" ? "Administrator" : "Employee")],
       ["Sales Management", smRole],
       ["Export Performance", (p) => (p.role === "admin" ? "Full (administrator)" : (xp || []).some((v) => v.user_id === p.id) ? "Viewer" : "—")],
       ["Expense Review Cockpit", er],
@@ -991,7 +991,7 @@ async function accessAssignments() {
   const rows = people.map((p) => ({ ...p, ...accessTasksOf(tasks, p.id) }));
   return { actions: [h("button", { class: "secondary", text: "Open Tasks", onclick: () => accessGo("admin_tasks") })], content: [
     h("section", { class: "card" },
-      h("p", { class: "hint", text: "Everything a person can open or run in BAH. Use Edit access to change modules and reports together. "
+      h("p", { class: "hint", text: "Everything a person can open or run in PharmEvo Hub. Use Edit access to change modules and reports together. "
         + "Schedules and e-mail stay on the Tasks page." }),
       ...searchTable("access", "Search person, e-mail, module or task",
         [["Person", (p) => h("div", {}, h("strong", { text: p.full_name }), " ", h("div", { class: "muted", text: p.email }))],

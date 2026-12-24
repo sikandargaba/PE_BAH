@@ -19,8 +19,8 @@ const RULE_LABELS = { today: "Today (execution date)", previous_day: "Previous D
   previous_month: "Previous Month", current_week: "Current Week (to date)", previous_week: "Previous Week",
   rolling_7_days: "Rolling last 7 days", rolling_30_days: "Rolling last 30 days", rolling_90_days: "Rolling last 90 days", custom: "Custom range",
   none: "Not applicable (no dates)" };
-const SYNC_NOTE = "Synchronised from the local BAH: description, execution mode, status, report parameters, e-mail settings and schedule " +
-  "are maintained in the local BAH portal and overwrite this copy within 15 minutes (local wins). The local BAH runs this report; the cloud sends its e-mail.";
+const SYNC_NOTE = "Synchronised from the local PharmEvo Hub: description, execution mode, status, report parameters, e-mail settings and schedule " +
+  "are maintained in the local PharmEvo Hub portal and overwrite this copy within 15 minutes (local wins). The local PharmEvo Hub runs this report; the cloud sends its e-mail.";
 
 // ------------------------------------------------------------------ Finance & Operations dashboard (redesign 04-Dec-2026)
 // Figures come from the Edge Function dashboard-data: each report's latest successful Excel file (whoever ran it -
@@ -675,7 +675,7 @@ async function editExportSalesTask(id) {
       h("label", { class: "field" }, "Body", placeholderBar(f.ebody, ES_PLACEHOLDERS), f.ebody),
       h("div", { class: "actions" }, h("button", { type: "button", class: "small secondary", text: "Reset to standard text",
         onclick: () => { f.ebody.value = ES_DEFAULT_BODY; } })),
-      h("p", { class: "hint", text: "{report_tables} is where BAH puts the cluster summary and the USD and PKR country tables, built from the loaded figures "
+      h("p", { class: "hint", text: "{report_tables} is where PharmEvo Hub puts the cluster summary and the USD and PKR country tables, built from the loaded figures "
         + "(without it they follow your text). {reporting_date} = e.g. 13-Dec-2026, {fy} = e.g. 2026-27. A failed load sends a short fixed notice instead." }),
       h("div", { class: "grid-2" }, field("Send the e-mail after a successful load", f.nsucc), field("Send a notice when the load fails", f.nfail))),
     err,
@@ -1024,7 +1024,7 @@ async function editTask(id) {
     const vis = { time: !!v, week: v === "weekly", anchor: v === "fortnightly", mday: v === "monthly" && !f.lastday.checked, last: v === "monthly" };
     sTime.hidden = !vis.time; sWeek.hidden = !vis.week; sAnchor.hidden = !vis.anchor; sMday.hidden = !vis.mday; sLast.hidden = !vis.last;
     schedHint.textContent = !v ? "No automatic runs; use Run Now." : f.target.value === "live_sap"
-      ? "Live SAP schedules are executed by the local BAH; the cloud never runs live SAP on a schedule." : "";
+      ? "Live SAP schedules are executed by the local PharmEvo Hub; the cloud never runs live SAP on a schedule." : "";
   };
   for (const el of [f.freq, f.lastday, f.target]) el.addEventListener("change", syncSched);
   syncSched();
@@ -1266,8 +1266,8 @@ function setupLinkPanel(link, who, onDone) {
 const INVITE_STATE = { accepted: ["Accepted", "ok"], pending: ["Pending", "info"], sent: ["Sent", "info"], failed: ["Failed", "bad"],
                        expired: ["Expired", "warn"], revoked: ["Revoked", "bad"], not_invited: ["Not invited", ""] };
 async function sendInvitation(p) {
-  if (!confirm(`Send a BAH invitation e-mail to ${p.full_name} (${p.email})?\n\n` +
-               "It is sent from the BAH mailbox to this registered address only. The setup link in it works once and expires " +
+  if (!confirm(`Send a PharmEvo Hub invitation e-mail to ${p.full_name} (${p.email})?\n\n` +
+               "It is sent from the PharmEvo Hub mailbox to this registered address only. The setup link in it works once and expires " +
                "1 hour after sending; any earlier invitation link stops working.")) return false;
   await rpc("admin_send_invitation", { p_user: p.id });
   mailCall("send-now").catch(() => {});                 // wake the mail relay now (else it is woken within a few minutes)
@@ -1392,7 +1392,7 @@ function schedulerCard(st) {
 // soon as the previous one has finished (migration 5800, no 15-minute slots), as an Excel-only run (no e-mail) with
 // the chosen administrator's SAP user; never two at once; failed reports are retried. Independent of task schedules.
 const DASH_RUN_TYPE = { dashboard_refresh: "dashboard refresh", run_now: "Run Now", scheduled: "scheduled run",
-  excel_only: "Excel only", view_only_excel: "view-only Excel", local_bah: "local BAH run" };
+  excel_only: "Excel only", view_only_excel: "view-only Excel", local_bah: "local PharmEvo Hub run" };
 function dashboardCard(st) {
   if (!st) return null;
   const c = st.config || {};
@@ -1480,7 +1480,7 @@ async function adminSettings() {
     h("div", { class: "card" }, h("h2", { text: "Cloud e-mail" }),
     h("p", {}, "Cloud e-mail sending is ", badge(mailOn ? "enabled" : "not enabled"),
       `. SMTP: ${get("smtp").host || "—"}:${get("smtp").port || ""} as ${get("smtp").username || "—"} (password held only as a server secret). ` +
-      "E-mails are queued for every finished run with e-mail on (including report runs handed over by the local BAH); while sending is enabled the GitHub mail relay is started as soon as one is due (hourly as a fallback)."),
+      "E-mails are queued for every finished run with e-mail on (including report runs handed over by the local PharmEvo Hub); while sending is enabled the GitHub mail relay is started as soon as one is due (hourly as a fallback)."),
     h("div", { class: "actions" },
       h("button", { class: "secondary", text: "Check e-mail set-up (sends nothing)", onclick: async (e) => {
         e.target.disabled = true;
@@ -1729,7 +1729,7 @@ async function adminReleases() {
   };
   return [
     ...(central.length ? central.map(runnerCard)
-      : [h("div", { class: "notice warn", text: "No central (shared) BAH runner is registered. See the VM tab." })]),
+      : [h("div", { class: "notice warn", text: "No central (shared) PharmEvo Hub runner is registered. See the VM tab." })]),
     activationCard(central, rels, stable, acts, minRunner),
     h("div", { class: "notice", text: stable ? `Latest Stable release: ${stable.version}.` : "No Stable release yet." }),
     h("div", { class: "card" }, h("h2", { text: "Releases" }),
@@ -1746,19 +1746,19 @@ async function adminReleases() {
 
 const ADMIN_TABS = ["Overview", ["admin_dashboard", "Dashboard", "Finance & Operations - figures from the latest successful Excel of each report."],
   // Master data and Business operations are inserted here by buildNav (app.js), each item only for users with access.
-  "Administration", ["admin_access", "User & Access Management", "Users, roles, module access (Sales Management, Export Performance, Expense Review) and report assignments across BAH."],
+  "Administration", ["admin_access", "User & Access Management", "Users, roles, module access (Sales Management, Export Performance, Expense Review) and report assignments across PharmEvo Hub."],
   "Automation", ["admin_templates", "Static Reports", "Single SAP report definitions: T-Code, variant and date conditions. Editing creates a new version; existing tasks keep their copy."],
   ["admin_dynamic", "Dynamic Reports", "Multi-source report definitions such as LC Margin Held. Editing creates a new version; tasks choose when to use it."],
   ["admin_tasks", "Tasks", "Schedules, assignees and e-mail for static reports, dynamic reports and monthly reporting workings."],
   // Employees (admin_people) and Sales Access (sm_access) are tabs of User & Access Management now; Invitations,
   // SAP Credentials (status) and System Jobs are no longer in the menu (their views stay defined).
-  "Execution", ["admin_runner_mgmt", "Runner Management", "The shared BAH runner: status, activation and releases, the VM that hosts it, and the runner package."],
-  "Monitoring", ["admin_runs", "Execution History", "Every run, including report runs handed over by the local BAH."],
-  ["reports", "Reports", "Validated workbooks stored in the cloud."], ["notifications", "E-mail Notifications", "Report e-mails sent by the cloud BAH."],
+  "Execution", ["admin_runner_mgmt", "Runner Management", "The shared PharmEvo Hub runner: status, activation and releases, the VM that hosts it, and the runner package."],
+  "Monitoring", ["admin_runs", "Execution History", "Every run, including report runs handed over by the local PharmEvo Hub."],
+  ["reports", "Reports", "Validated workbooks stored in the cloud."], ["notifications", "E-mail Notifications", "Report e-mails sent by the cloud PharmEvo Hub."],
   ["admin_audit", "Audit Logs", "Who did what and when - read-only."],
   "System", ["admin_settings", "Settings", "Live SAP authorisation and cloud e-mail sending."],
-  "My account", ["sap_credentials", "My Credentials", "Save and test the SAP, PharmEvo portal and e-mail passwords BAH uses for your reports and e-mails."],
-  ["profile", "My Profile", "Your account details and BAH password."]];
+  "My account", ["sap_credentials", "My Credentials", "Save and test the SAP, PharmEvo portal and e-mail passwords PharmEvo Hub uses for your reports and e-mails."],
+  ["profile", "My Profile", "Your account details and PharmEvo Hub password."]];
 // Business operations entry for administrators (placed by buildNav in app.js)
 const ADMIN_OPS_NAV = [["admin_month_end", "Monthly Reporting Workings", "Month-end closing packs: several SAP reports for the previous month, each e-mailed as its own Excel file."]];
 const ADMIN_VIEWS = { admin_dashboard: adminDashboard, admin_tasks: adminTasks, admin_templates: adminTemplates, admin_people: adminPeople,
