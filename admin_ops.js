@@ -690,6 +690,8 @@ async function editDynamicTask(id) {
 // administrator opts the task in under Settings > Scheduled reports.
 const packSources = (c) => (((c || {}).pack || {}).sources || []);
 const packSourceText = (c) => packSources(c).map((s) => `${s.tcode}${s.variant ? ` (${s.variant})` : ""}`).join(" + ") || "—";
+// 1.15.0 stock and sales pack (Omron ...): three linked reports; only names, variants, movement types and cover limits differ
+const isStockSales = (c) => ((c || {}).pack || {}).output === "stock_sales";
 const PACK_MENU_DEFAULT = "List > Export > Spreadsheet";
 const packBlankConfig = () => ({ report_kind: "month_end_pack", report_name: "", tcode: "", date_rule: "previous_month", date_fields: [],
   output: { filename_pattern: "{ReportName}" },
@@ -711,11 +713,12 @@ async function adminMonthEnd() {
               ["Recipients", (t) => { const e = (t.task_configs || {}).email || {}; return e.enabled ? (e.to || []).join(", ") || "—" : "e-mail off"; }],
               ["On schedule", (t) => badge(t.scheduled_live_enabled ? "on" : "off")],
               ["Status", (t) => badge(t.status)],
-              ["", (t) => h("div", { class: "actions" }, h("button", { class: "small", text: "Edit", onclick: () => editPackTask(t.id) }))]],
+              ["", (t) => h("div", { class: "actions" }, h("button", { class: "small", text: "Edit", onclick: () => editPackTask(t.id) }),
+                  isStockSales((t.task_configs || {}).config) ? h("button", { class: "small secondary", text: "Copy as new", title: "New report with the same SAP T-codes and other variants", onclick: () => editPackTask(null, t.id) }) : null)]],
              tasks, "No monthly reporting workings yet - create the first one.") };
 }
 
-async function editPackTask(id) {
+async function editPackTask(id, copyOf = null) {
   const conn = (await api("/app_connections?select=id,code,display_name&status=eq.active&connector=eq.sap_fiori"))[0];
   if (!conn) { alert("No active SAP connection configured."); return; }
   let t = { name: "", description: "", execution_target: "live_sap", execution_mode: "scheduled_and_manual", status: "active" };
@@ -730,12 +733,19 @@ async function editPackTask(id) {
     sc = (await api(`/schedules?select=*&task_id=eq.${id}`))[0] || null;
     asg = await api(`/assignments?select=id,employee_id,status&task_id=eq.${id}`);
   }
+  if (copyOf) {                                       // same T-codes and headings; title, variants and recipients are new
+    const c = (await api(`/task_configs?select=config,email&task_id=eq.${copyOf}`))[0];
+    cfg = { ...c.config, report_name: "", pack: { ...c.config.pack, combine: {}, sources: packSources(c.config).map((s) => (s.key === "stock" ? s : { ...s, variant: "" })) } };
+    em = { ...em, ...c.email, enabled: false, to: [], cc: [], bcc: [] };
+    t.execution_mode = "manual_only";
+  }
+  const stockSales = isStockSales(cfg);
   const f = {
     title: inp(cfg.report_name || t.description || "", { maxlength: "120", required: true, placeholder: "e.g. Export Sales Month-End Data Pack" }),
     name: inp(t.name, { maxlength: "120", required: true, placeholder: "e.g. Export Sales Working" }),
     mode: sel(t.execution_mode, [["scheduled_and_manual", "Scheduled and manual"], ["manual_only", "Manual Run Now only"], ["scheduled_only", "Scheduled only"]]),
     status: sel(t.status, [["active", "Active"], ["inactive", "Inactive"], ...(t.status === "paused" ? [["paused", "Paused"]] : [])]),
-    freq: sel(sc && sc.status !== "inactive" ? sc.frequency : (id ? "" : "monthly"), [["", "No schedule (manual only)"], ["monthly", "Monthly"]]),
+    freq: sel(sc && sc.status !== "inactive" ? sc.frequency : (id || copyOf ? "" : "monthly"), [["", "No schedule (manual only)"], ["monthly", "Monthly"]]),
     mday: inp(sc && sc.month_day ? sc.month_day : 1, { type: "number", min: "1", max: "28" }),
     time: inp(sc ? sc.run_time.slice(0, 5) : "00:05", { type: "time" }),
     eon: chk(em.enabled), esub: inp(em.subject, { maxlength: "200", class: "wide" }),
@@ -758,11 +768,18 @@ async function editPackTask(id) {
                [["menu", "Menu path"], ["shortcut", "Shift+F4"], ...(((cfg || {}).pack || {}).output === "totals" ? [["toolbar", "Grid Export button"]] : [])]),
       menu: inp(((s.export || {}).menu_path || []).join(" > ") || PACK_MENU_DEFAULT, { maxlength: "120" }),
       stem: inp(s.file_stem || (s.label ? `${s.label} {period_month}` : ""), { maxlength: "80", placeholder: "e.g. Export Sales {period_month}" }),
+      types: inp((s.movement_types || []).join(", "), { maxlength: "120", placeholder: "three characters each, separated by commas" }),
       key: s.key, card: h("div", { class: "fieldset" }) };
     const menuField = field("Menu path", x.menu, "Entries separated by >, e.g. List > Export > Spreadsheet");
     const sync = () => { menuField.hidden = x.how.value !== "menu"; };
     x.how.addEventListener("change", sync);
     x.draw = () => {
+      if (stockSales) {
+        x.card.replaceChildren(h("div", { class: "card-head" }, h("strong", { text: { products: "1. Product list", stock: "2. Month-end stock", sales: "3. Primary sales" }[x.key] })),
+          h("div", { class: "grid-3" }, field("Name", x.label), field("T-code", x.tcode), field("Variant", x.variant, x.key === "products" ? "Decides which products the report has" : x.key === "stock" ? "Optional" : ""),
+            x.key === "sales" ? field("Primary sales movement types", x.types, Object.keys(s.other_movement_types || {}).length ? `Known, not counted: ${Object.entries(s.other_movement_types).map(([t, c]) => `${t} ${c}`).join(", ")}. Any other type stops the report.` : "Any other movement type in the result stops the report") : null));
+        return;
+      }
       x.card.replaceChildren(h("div", { class: "card-head" }, h("strong", { text: `Report ${rows.indexOf(x) + 1}` }),
           rows.length > 1 ? h("button", { type: "button", class: "small secondary", text: "Remove", onclick: () => { rows.splice(rows.indexOf(x), 1); draw(); } }) : null),
         h("div", { class: "grid-3" }, field("Name", x.label), field("T-code", x.tcode), field("Variant", x.variant),
@@ -792,7 +809,32 @@ async function editPackTask(id) {
   const dash = dashboardSection(id);
 
   const totals = ((cfg || {}).pack || {}).output === "totals";   // 1.12.0 totals pack (dashboard values, no attachments)
+  const coverLow = inp(((cfg.pack || {}).cover || {}).low ?? 1, { type: "number", min: "0", step: "0.1" }), coverHigh = inp(((cfg.pack || {}).cover || {}).high ?? 6, { type: "number", min: "0", step: "0.1" });
+  const combined = h("textarea", { rows: "3", class: "mono", placeholder: "One product per line, e.g. Omron M1 Basic: 1600000131, 1600000278" });
+  combined.value = Object.entries((cfg.pack || {}).combine || {}).map(([n, m]) => `${n}: ${m.join(", ")}`).join("\n");
+  const readCombined = () => {
+    const out = {};
+    for (const line of combined.value.split("\n").map((l) => l.trim()).filter(Boolean)) {
+      const at = line.lastIndexOf(":"), name = line.slice(0, at).trim(), codes = line.slice(at + 1).split(/[\s,;]+/).filter(Boolean);
+      if (at < 1 || !name || !codes.length || out[name]) throw new Error(`Combined products: write "Product: material, material" - check "${line}".`);
+      out[name] = codes;
+    }
+    return out;
+  };
+  // a stock and sales pack keeps every setting this form does not show (headings, date and material fields, export)
+  const buildStockSales = () => {
+    const sources = rows.map((x) => {
+      const s = { ...packSources(cfg).find((p) => p.key === x.key), label: x.label.value.trim(), tcode: x.tcode.value.trim().toUpperCase(), variant: x.variant.value.trim() };
+      if (x.key === "sales") s.movement_types = x.types.value.split(/[\s,;]+/).map((m) => m.toUpperCase()).filter(Boolean);
+      if (s.other_movement_types) s.other_movement_types = Object.fromEntries(Object.entries(s.other_movement_types).filter(([t]) => !(s.movement_types || []).includes(t)));
+      return s;
+    });
+    const pack = { ...cfg.pack, cover: { low: Number(coverLow.value), high: Number(coverHigh.value) }, combine: readCombined(), sources };
+    if (!Object.keys(pack.combine).length) delete pack.combine;
+    return { ...cfg, report_name: f.title.value.trim(), tcode: sources[0].tcode, pack };
+  };
   const build = () => {
+    if (stockSales) return buildStockSales();
     const used = new Set();
     const sources = rows.map((x, i) => {
       let key = x.key || (x.tcode.value.trim().toLowerCase().replace(/[^a-z0-9_]/g, "") || `r${i + 1}`).slice(0, 20);
@@ -839,7 +881,7 @@ async function editPackTask(id) {
       const tid = saved.id;
       // Excel attachments only: never a data table in the body
       const email = { ...withoutBcc(em), enabled: f.eon.checked, to, cc, subject: f.esub.value.trim(), body: f.ebody.value,
-                      notify_success: f.nsucc.checked, notify_failure: f.nfail.checked, delivery_format: "attachment", format_version: 2 };
+                      notify_success: f.nsucc.checked, notify_failure: f.nfail.checked, delivery_format: stockSales ? em.delivery_format || "both" : "attachment", format_version: 2 };
       await upsert("task_configs", { task_id: tid, config, email }, "task_id");
       if (f.freq.value) {
         await upsert("schedules", { task_id: tid, frequency: "monthly", run_time: f.time.value || "00:05", status: "active",
@@ -859,13 +901,15 @@ async function editPackTask(id) {
     finally { save.disabled = false; }
   } },
     pageHead(id ? `Edit monthly reporting working: ${t.name}` : "New monthly reporting working",
-      "Month-end closing: several SAP reports for the previous calendar month, each e-mailed as its own Excel file."),
+      stockSales ? "Month-end stock, primary sales of the last three months and inventory cover, by product."
+        : "Month-end closing: several SAP reports for the previous calendar month, each e-mailed as its own Excel file."),
     h("section", { class: "card form-card" }, h("h2", { text: "1. Report details" }),
       h("div", { class: "grid-2" }, field("Report title", f.title, "Shown in e-mails ({report_name})."), field("Task name", f.name),
         field("Execution mode", f.mode), field("Status", f.status)),
       h("p", { class: "hint", text: "Reporting period: the previous completed calendar month (a run on 1 November uses 1-31 October)." })),
-    h("section", { class: "card form-card" }, h("h2", { text: "2. SAP reports (in this order)" }), box, h("div", { class: "actions" }, addBtn),
-      h("p", { class: "hint", text: "Each report: variant, optional radio button, the period in its date field, Execute (F8), then SAP's own Excel export. " +
+    h("section", { class: "card form-card" }, h("h2", { text: "2. SAP reports (in this order)" }), box, stockSales ? h("div", {}, h("div", { class: "grid-2" }, field("Low cover below (months)", coverLow), field("High cover above (months)", coverHigh)),
+        field("Combined products (optional)", combined, "Materials shown as one row, one product per line. A material named here is included even if it is not in the SAP product list.")) : h("div", { class: "actions" }, addBtn),
+      h("p", { class: "hint", text: stockSales ? "The product list is entered in the stock and the sales report. If any report fails, nothing is published or e-mailed." : "Each report: variant, optional radio button, the period in its date field, Execute (F8), then SAP's own Excel export. " +
         "If any report fails or its Excel export is missing, no e-mail with attachments is sent and the assigned employee is notified." })),
     h("section", { class: "card form-card" }, h("h2", { text: "3. Schedule" }),
       h("div", { class: "grid-3" }, field("Frequency", f.freq), mdayField, timeField),
@@ -877,7 +921,7 @@ async function editPackTask(id) {
       h("div", { class: "grid-1" }, field("To", rTo.el), field("CC", rCc.el), h("p", { class: "hint", text: BCC_NOTE })), field("Subject", f.esub),
       h("label", { class: "field" }, "Body", placeholderBar(f.ebody), f.ebody),
       h("div", { class: "grid-2" }, field("Send the e-mail when every report succeeded", f.nsucc), field("Send a failure e-mail when the run fails", f.nfail)),
-      h("p", { class: "hint", text: "Attachments: the Excel files only. {period_month} is the reporting month, e.g. Oct-26." })),
+      h("p", { class: "hint", text: stockSales ? "{month_year} = Nov 2026, {period_end_long} = 30 November 2026, {table} = where the table stands, **text** = bold." : "Attachments: the Excel files only. {period_month} is the reporting month, e.g. Oct-26." })),
     err,
     h("div", { class: "sticky-actions" }, h("span", { class: "hint", text: id ? "Changes apply to future runs." : "" }),
       h("div", { class: "actions" }, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => render() }), save)));

@@ -547,3 +547,19 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .rd-more { display: flex; justify-content: center; margin-top: var(--s3); }
 .rd-more:empty { display: none; }
 @media (max-width: 700px) { .rd-table { max-height: calc(100vh - 220px); } .rd-search { max-width: none; } }
+/* Inventory & Sales (26-Dec-2026) */
+.is-head { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center; justify-content: space-between; }
+.is-head h2 { margin: 0; }
+.is-head select { width: auto; max-width: 100%; }
+.is-facts { display: flex; flex-wrap: wrap; gap: var(--s5); }
+.is-facts > div { display: grid; gap: 2px; justify-items: start; }
+.is-facts span:first-child { color: var(--muted); font-size: var(--fs-sm); }
+.is-table td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.is-table th { text-align: center; vertical-align: middle; white-space: normal; }
+.is-table th, .is-table td { padding-left: 10px; padding-right: 10px; }
+.is-table td.is-name { text-align: left; }
+.is-table .is-first { border-left: 2px solid var(--border-strong); }
+.is-table .is-total td { font-weight: 700; border-top: 2px solid var(--border-strong); }
+.is-table .is-low { background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+.is-table .is-high { background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+.is-tag { margin-left: var(--s2); font-size: var(--fs-xs); }
