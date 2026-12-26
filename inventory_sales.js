@@ -1,5 +1,5 @@
-// BAH portal - Inventory & Sales (migration 20261226013300, runner 1.15.0). One page for every "stock and sales" task
-// (Omron first): month-end stock, value, share, three-month primary sales and inventory cover. The list of reports and
+// BAH portal - Inventory & Sales (migrations 20261226013300 and 13400, runner 1.15.0+). One page for every "stock and sales" task
+// (Omron first): month-end stock, value and share (or the month's stock movement), primary sales and inventory cover. The list of reports and
 // who may see them come from bah.stock_sales_reports(); the figures are read from the run's own validated workbook
 // through report-download (same access check and audit as every download). Nothing is calculated here but the colours.
 // Loaded after expense_review.js (erReadFirstSheet) and before app.js.
@@ -15,25 +15,26 @@ async function isWorkbook(fileId) {
   const f = await fetch(j.url);
   if (!f.ok) throw new Error("The report file could not be read. Please try again.");
   const rows = (await erReadFirstSheet(f)).map((x) => x.cells);
-  if (!rows.length || rows[0][0] !== "Products" || rows[0].length < 7 || rows[rows.length - 1][0] !== "Total") throw new Error("The report file does not have the expected layout.");
+  if (!rows.length || rows[0][0] !== "Products" || isMonthsAt(rows[0]) < 6 || rows[rows.length - 1][0] !== "Total") throw new Error("The report file does not have the expected layout.");
   return rows;
 }
 
+const isMonthsAt = (head) => head.findIndex((t) => /^[A-Z][a-z]{2}-\d{2}$/.test(t));   // the months are the last columns, cover and average stand before them
 const isNum = (v, d = 0) => (v === "" || v == null ? "" : Number.isFinite(Number(v)) ? Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : v);
 const isPct = (v) => (Number.isFinite(Number(v)) && v !== "" ? `${isNum(Number(v) * 100, 1)}%` : v || "");
 const isDay = (d) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }) : "—");
 
 function isTable(rows, cover) {
-  const head = rows[0], months = head.slice(6), last = rows.length - 1;
+  const head = rows[0], at = isMonthsAt(head), months = head.slice(at), coverAt = at - 1, last = rows.length - 1;
   const level = (v) => (v === "" || !Number.isFinite(Number(v)) ? "" : Number(v) < cover.low ? "low" : Number(v) > cover.high ? "high" : "");
   const body = rows.slice(1).map((r, i) => {
-    const total = i === last - 1, lv = total ? "" : level(r[5]);
-    return h("tr", { class: total ? "is-total" : "" }, h("td", { class: "is-name", text: r[0] }), h("td", { text: isNum(r[1]) }), h("td", { text: isNum(r[2]) }), h("td", { text: isPct(r[3]) }),
-      h("td", { text: isNum(r[4]) }), h("td", { class: lv ? `is-${lv}` : "" }, h("span", { text: isNum(r[5], 2) }), lv ? h("span", { class: "is-tag", text: lv === "low" ? "Low" : "High" }) : null),
-      ...months.map((_, m) => h("td", { class: m ? "" : "is-first", text: Number(r[6 + m]) === 0 ? "–" : isNum(r[6 + m]) })));
+    const total = i === last - 1, lv = total ? "" : level(r[coverAt]);
+    return h("tr", { class: total ? "is-total" : "" }, h("td", { class: "is-name", text: r[0] }), ...head.slice(1, coverAt).map((t, c) => h("td", { text: t.startsWith("%") ? isPct(r[1 + c]) : isNum(r[1 + c]) })),
+      h("td", { class: lv ? `is-${lv}` : "" }, h("span", { text: isNum(r[coverAt], 2) }), lv ? h("span", { class: "is-tag", text: lv === "low" ? "Low" : "High" }) : null),
+      ...months.map((_, m) => h("td", { class: m ? "" : "is-first", text: Number(r[at + m]) === 0 ? "–" : isNum(r[at + m]) })));
   });
   return h("div", { class: "tablewrap" }, h("table", { class: "is-table" },
-    h("thead", {}, h("tr", {}, ...head.slice(0, 6).map((t) => h("th", { rowspan: "2", text: t })), h("th", { class: "is-first", colspan: String(months.length), text: "Primary Sales" })),
+    h("thead", {}, h("tr", {}, ...head.slice(0, at).map((t) => h("th", { rowspan: "2", text: t })), h("th", { class: "is-first", colspan: String(months.length), text: "Primary Sales" })),
       h("tr", {}, ...months.map((t, m) => h("th", { class: m ? "" : "is-first", text: t })))),
     h("tbody", {}, ...body)));
 }

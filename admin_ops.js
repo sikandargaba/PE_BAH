@@ -901,7 +901,7 @@ async function editPackTask(id, copyOf = null) {
     finally { save.disabled = false; }
   } },
     pageHead(id ? `Edit monthly reporting working: ${t.name}` : "New monthly reporting working",
-      stockSales ? "Month-end stock, primary sales of the last three months and inventory cover, by product."
+      stockSales ? `Month-end stock, primary sales of the last ${((cfg || {}).pack || {}).sales_months || 3} months and inventory cover, by product.`
         : "Month-end closing: several SAP reports for the previous calendar month, each e-mailed as its own Excel file."),
     h("section", { class: "card form-card" }, h("h2", { text: "1. Report details" }),
       h("div", { class: "grid-2" }, field("Report title", f.title, "Shown in e-mails ({report_name})."), field("Task name", f.name),
