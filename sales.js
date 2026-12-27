@@ -773,9 +773,9 @@ function smClusterForm(k, reload) {
 // ------------------------------------------------------------------ page: Material Master (migration 9300)
 // Standalone master (Material No., Material Description, Brand); not used by any report yet.
 let smMatQuery = "", smMatFilter = "all", smMatPage = 0;
-// same lists as migration 13800 (sm_material_choice)
+// same lists as migration 14300 (sm_material_choice)
 const SM_MAT_CATEGORIES = ["Export", "Pharma Inhouse", "Pharma Toll Out", "Nutraceutical Inhouse", "Nutraceutical Toll Out",
-  "Herbal Toll Out", "Medical Device Gst", "Medical Device Non Gst"];
+  "Herbal Toll Out", "Medical Device Gst", "Medical Device Gst - Local", "Medical Device Non Gst"];
 const SM_MAT_MARKETS = ["Local", "Export", "Both"];
 async function smMaterialsPage() {
   await smContext();
