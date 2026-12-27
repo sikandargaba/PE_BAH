@@ -794,6 +794,7 @@ async function smMaterialsPage() {
     out.replaceChildren(...table([["Material No.", (m) => smCode(m.material_no)], ["Material Description", (m) => m.material_description || "—"],
       ["Brand", (m) => h("strong", { text: m.brand })], ["Category", (m) => smMaterialPick(m, "category", refresh)],
       ["Market Type", (m) => smMaterialPick(m, "market_type", refresh)],
+      ["Staff Discount %", (m) => (m.staff_discount == null ? "—" : `${m.staff_discount}%`)],
       ["Updated", (m) => `${erDate(m.updated_at)}${m.updated_by ? ` · ${m.updated_by}` : ""}`],
       ["", (m) => h("div", { class: "actions" },
         h("button", { class: "small secondary", text: "History", onclick: () => smHistory("material", m.material_no, `History: ${m.material_no}`) }),
@@ -839,7 +840,7 @@ async function smMaterialsExportRows() {
     all.push(...r.rows);
     if (!r.rows.length || all.length >= r.total) break;
   }
-  return [["Material No.", "Material Description", "Brand", "Category", "Market Type"], ...all.map((m) => [m.material_no, m.material_description || "", m.brand, m.category, m.market_type])];
+  return [["Material No.", "Material Description", "Brand", "Category", "Market Type", "Staff Discount %"], ...all.map((m) => [m.material_no, m.material_description || "", m.brand, m.category, m.market_type, m.staff_discount ?? ""])];
 }
 
 // Category / Market Type cell: a drop-down that saves at once for editors, plain text for viewers
@@ -864,20 +865,24 @@ function smMaterialForm(m, reload) {
   const brand = inp(m && m.brand, { maxlength: 60, list: "sm-brands" });
   const pick = (value, list) => sel(value || "", [...(m ? [] : [["", "Choose…"]]), ...list.map((c) => [c, c])]);
   const category = pick(m && m.category, SM_MAT_CATEGORIES), market = pick(m && m.market_type, SM_MAT_MARKETS);
+  const discount = inp(m && m.staff_discount, { type: "number", min: 0, max: 100, step: 0.01, placeholder: "e.g. 29 (empty = none)" });
   const reason = inp("", { maxlength: 300 });
   const list = h("datalist", { id: "sm-brands" });
   smRpc("sm_material_brands").then((rows) => list.replaceChildren(...(rows || []).map((b) => h("option", { value: b })))).catch(() => {});
   const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: m ? "Save changes" : "Add material" });
   const close = erModal(m ? `Edit material ${m.material_no}` : "Add a material",
     h("div", { class: "grid-2" }, field("Material No.", code), field("Brand", brand), field("Material Description", desc),
-      field("Category", category), field("Market Type", market), field("Reason (optional)", reason)), list,
+      field("Category", category), field("Market Type", market), field("Staff Discount %", discount), field("Reason (optional)", reason)), list,
     h("p", { class: "hint", text: "A material is never duplicated (leading zeros are ignored)." }),
     err, h("div", { class: "actions" }, ok));
   ok.addEventListener("click", async () => {
-    err.textContent = ""; ok.disabled = true;
+    err.textContent = "";
+    if (discount.validity && !discount.validity.valid) { err.textContent = "Staff Discount % must be a number from 0 to 100, at most 2 decimals."; return; }
+    ok.disabled = true;
     try {
       const res = await smRpc("sm_material_save", { p_material: code.value, p_description: desc.value.trim() || null,
-        p_brand: brand.value, p_new: !m, p_reason: reason.value.trim() || null, p_category: category.value || null, p_market_type: market.value || null });
+        p_brand: brand.value, p_new: !m, p_reason: reason.value.trim() || null, p_category: category.value || null, p_market_type: market.value || null,
+        p_staff_discount: String(discount.value).trim() });
       close(); erToast(res.outcome === "unchanged" ? "Nothing changed." : `Material ${res.material_no} saved (brand ${res.brand}).`); reload();
     } catch (x) { err.textContent = x.message; ok.disabled = false; }
   });
@@ -1016,7 +1021,7 @@ const SM_MASTER_NAV = [
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_vendors", "Vendor Master", "Central vendor list from SAP ZVEN. Vendor Type: BP Number starting with 11 is foreign, all others are local."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under; the cluster of each country."],
-  ["sm_materials", "Material Master", "Material No., SAP Material Description, Brand, Category and Market Type. Standalone master, not used in reports yet."],
+  ["sm_materials", "Material Master", "Material No., SAP Material Description, Brand, Category, Market Type and Staff Discount %. Standalone master, not used in reports yet."],
   ["sm_clusters", "Cluster Master", "Permanent cluster codes (C01, C02 …) and names used for cluster-wise Export Sales reporting."],
   ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
   ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
