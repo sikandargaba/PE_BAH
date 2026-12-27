@@ -61,7 +61,8 @@ function smImport(spec, reload) {
       if (!rows.length) throw new Error("The file has no rows below the headings.");
       const sha = await smSha256(f);
       const plan = await smRpc(spec.rpc, { p_rows: rows, p_file: f.name, p_sha256: sha, p_apply: false });
-      const apply = h("button", { class: "primary", text: `Import ${erNum(plan.add.length)} new row(s)`, disabled: !plan.add.length });
+      const apply = h("button", { class: "primary", text: spec.button ? spec.button(plan) : `Import ${erNum(plan.add.length)} new row(s)`,
+        disabled: !(plan.add.length + (plan.change || []).length) });
       apply.addEventListener("click", async () => {
         apply.disabled = true; apply.textContent = "Importing…";
         try {
@@ -892,7 +893,7 @@ function smMaterialForm(m, reload) {
 }
 
 // ------------------------------------------------------------------ page: Category Master (migration 14000)
-// Standalone master (Category, GST %, Trade Discount %); not used by the Material Master or any report yet.
+// Category, GST %, Trade Discount %; used by Product MRP.
 async function smCategoriesPage() {
   await smContext();
   const rows = await smRpc("sm_categories_list");
@@ -926,6 +927,78 @@ function smCategoryForm(c, reload) {
       close(); erToast(res.outcome === "unchanged" ? "Nothing changed." : `Category ${res.category} saved.`); reload();
     } catch (x) { err.textContent = x.message; ok.disabled = false; }
   });
+}
+
+// ------------------------------------------------------------------ page: Product MRP (migration 14200)
+// Prices of the materials sold locally (Market Type Local or Both). Everything is calculated by the database (sm_product_mrp_calc) from Material Master, Category
+// Master and the latest SAP MRP; the page only shows it, so there is nothing to edit here.
+let smMrpQuery = "", smMrpCategory = "", smMrpIssues = false;
+const SM_MRP_PRICES = [["SAP MRP", "sap_mrp"], ["MRP Inclusive GST", "mrp_inc"], ["TP Exclusive GST", "tp_exc"], ["TP Inclusive GST", "tp_inc"]];
+const SM_MRP_STAFF = [["Staff Rates Exclusive GST", "staff_exc"], ["Staff Rates Inclusive GST", "staff_inc"]];
+async function smProductMrpPage() {
+  await smContext();
+  const data = await smRpc("sm_product_mrp_list"), rows = data.rows || [], last = data.last_upload;
+  const refresh = () => render();
+  const bad = rows.filter((r) => r.issues.length).length, noMrp = rows.filter((r) => r.sap_mrp == null).length;
+  const missing = (t) => h("span", { class: "badge bad", text: t });
+  const pct = (k) => (r) => (r[k] == null ? missing("Missing") : `${r[k]}%`);
+  const price = ([label, k]) => [label, (r) => (r[k] == null ? (k === "sap_mrp" ? missing("Missing") : "—") : smRate(r[k], 2))];
+  const cols = [["Material", (r) => smCode(r.material_no)],
+    ["Product Name", (r) => h("div", {}, r.product_name || missing("Missing"), r.issues.length ? h("div", { class: "error", text: r.issues.join("; ") }) : null)],
+    ["Category", (r) => r.category], ["GST%", pct("gst")], ["Trade Discount", pct("trade_discount")], ...SM_MRP_PRICES.map(price),
+    ["Staff Rates Discount %", pct("staff_discount")], ...SM_MRP_STAFF.map(price),
+    ["", (r) => h("button", { class: "small secondary", text: "History", onclick: () => smHistory("mrp", r.material_no, `SAP MRP history: ${r.material_no}`) })]];
+  const search = h("input", { type: "search", value: smMrpQuery, placeholder: "Search material or product name", "aria-label": "Search products" });
+  const cat = h("select", { "aria-label": "Category" }, h("option", { value: "", text: "All categories" }),
+    ...[...new Set(rows.map((r) => r.category))].sort().map((c) => h("option", { value: c, text: c })));
+  cat.style.width = "auto";
+  cat.value = smMrpCategory;
+  if (cat.value !== smMrpCategory) cat.value = smMrpCategory = "";
+  const seg = h("div", { class: "er-seg", role: "group", "aria-label": "Product filter" });
+  const out = h("div", {}), count = h("span", { class: "muted" });
+  const show = () => {
+    for (const b of seg.children) b.classList.toggle("on", (b.dataset.v === "issues") === smMrpIssues);
+    const words = smMrpQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = rows.filter((r) => (!smMrpCategory || r.category === smMrpCategory) && (!smMrpIssues || r.issues.length)
+      && words.every((w) => `${r.material_no} ${r.product_name || ""}`.toLowerCase().includes(w)));
+    count.textContent = `${erNum(hit.length)} of ${erNum(rows.length)}`;
+    out.replaceChildren(...table(cols, hit, rows.length ? "No products match." : "No Local or Both materials in the Material Master."));
+  };
+  for (const [v, t] of [["all", "All"], ["issues", "Missing inputs"]]) {
+    seg.append(h("button", { type: "button", class: "small secondary", "data-v": v, text: t, onclick: () => { smMrpIssues = v === "issues"; show(); } }));
+  }
+  search.addEventListener("input", () => { smMrpQuery = search.value.trim(); show(); });
+  cat.addEventListener("change", () => { smMrpCategory = cat.value; show(); });
+  show();
+  const actions = [smExcelBtn("Product MRP", () => smProductMrpExportRows(rows)),
+    smCtx.is_admin ? h("button", { class: "primary", text: "Upload SAP MRP", onclick: () => smImport({
+      title: "Upload SAP MRP (Excel)",
+      hint: 'One sheet, first row headed "Material" and "SAP MRP"; other columns are ignored. New prices replace the old ones; a material that is not in the file keeps its last SAP MRP.',
+      columns: [["code", ["material", "material no", "material number", "material code"]], ["mrp", ["sap mrp", "mrp"]]],
+      rpc: "sm_product_mrp_import",
+      button: (p) => `Load ${erNum(p.add.length + p.change.length)} SAP MRP value(s)`,
+      describe: (p) => [h("p", { text: `${erNum(p.read)} row(s) read.` }),
+        smPlanList("New SAP MRP", p.add, (i) => `${i.code} ${smRate(i.mrp)}`),
+        smPlanList("Changed", p.change, (i) => `${i.code} ${smRate(i.old)} → ${smRate(i.mrp)}`),
+        smPlanList("No change", p.same, (i) => i.code),
+        smPlanList("Repeated with different prices - none loaded", p.repeats.filter((i) => i.conflict), (i) => `row ${i.row}: ${i.code} ${i.mrp}`, "warn"),
+        smPlanList("Repeated with the same price - loaded once", p.repeats.filter((i) => !i.conflict), (i) => `row ${i.row}: ${i.code}`),
+        smPlanList("Not in the Material Master - skipped", p.unmatched, (i) => `row ${i.row}: ${i.code}`, "warn"),
+        smPlanList("Export materials - skipped", p.out_of_scope, (i) => `row ${i.row}: ${i.code} (${i.market_type})`, "warn"),
+        smPlanList("Invalid rows - skipped", p.invalid, (i) => `row ${i.row}: ${i.code || ""} ${i.why}`, "warn"),
+        smPlanList("Local market materials missing from the file", p.missing, (i) => `${i.code}${i.keeps == null ? " (no SAP MRP yet)" : ` (keeps ${smRate(i.keeps)})`}`, "warn")],
+    }, refresh) }) : null];
+  return { actions, content: [h("div", { class: "kpis" }, erKpi("Products", erNum(rows.length), "Market Type Local or Both"),
+    erKpi("With missing inputs", erNum(bad), null, bad ? "warn" : null), erKpi("Without SAP MRP", erNum(noMrp), null, noMrp ? "warn" : null),
+    erKpi("Last SAP MRP upload", last ? erDate(last.at) : "—", last ? [last.file_name, last.by].filter(Boolean).join(" · ") : "Nothing uploaded yet")),
+    h("section", { class: "card" }, h("div", { class: "er-toolbar" }, seg, cat, search, count), out)] };
+}
+// the complete report, whatever is filtered on the page; prices keep all decimals
+function smProductMrpExportRows(rows) {
+  const n = (v) => (v == null ? "" : { amount: v });
+  return [["Material", "Product Name", "Category", "GST%", "Trade Discount", ...SM_MRP_PRICES.map(([l]) => l), "Staff Rates Discount %", ...SM_MRP_STAFF.map(([l]) => l)],
+    ...rows.map((r) => [r.material_no, r.product_name || "", r.category, n(r.gst), n(r.trade_discount), ...SM_MRP_PRICES.map(([, k]) => n(r[k])),
+      n(r.staff_discount), ...SM_MRP_STAFF.map(([, k]) => n(r[k]))])];
 }
 
 // ------------------------------------------------------------------ page: Vendor Master (migration 12600)
@@ -1061,12 +1134,13 @@ const SM_MASTER_NAV = [
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_vendors", "Vendor Master", "Central vendor list from SAP ZVEN. Vendor Type: BP Number starting with 11 is foreign, all others are local."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under; the cluster of each country."],
-  ["sm_materials", "Material Master", "Material No., SAP Material Description, Brand, Category, Market Type and Staff Discount %. Standalone master, not used in reports yet."],
-  ["sm_categories", "Category Master", "GST % and Trade Discount % of each product category. Standalone master, not used in reports yet."],
+  ["sm_materials", "Material Master", "Material No., SAP Material Description, Brand, Category, Market Type and Staff Discount %. Used by Product MRP."],
+  ["sm_categories", "Category Master", "GST % and Trade Discount % of each product category. Used by Product MRP."],
+  ["sm_product_mrp", "Product MRP", "Local market prices: MRP, Trade Price and Staff Rates, calculated from Material Master, Category Master and SAP MRP."],
   ["sm_clusters", "Cluster Master", "Permanent cluster codes (C01, C02 …) and names used for cluster-wise Export Sales reporting."],
   ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
   ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
 const SM_OPS_NAV = [["sm_export", "Export Sales", "SAP export sales invoices (ZSDCY), loaded daily, and the load history."]];
-const SM_VIEWS = { sm_customers: smCustomersPage, sm_vendors: smVendorsPage, sm_mapping: smMappingPage, sm_clusters: smClustersPage, sm_materials: smMaterialsPage, sm_categories: smCategoriesPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
+const SM_VIEWS = { sm_customers: smCustomersPage, sm_vendors: smVendorsPage, sm_mapping: smMappingPage, sm_clusters: smClustersPage, sm_materials: smMaterialsPage, sm_categories: smCategoriesPage, sm_product_mrp: smProductMrpPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
                    sm_export: smExportSalesPage };
 const SM_ADMIN_VIEWS = { sm_access: smAccessPage };
