@@ -33,7 +33,7 @@ async function smSha256(file) {
 const smNorm = (s) => String(s ?? "").trim().toLowerCase().replace(/[\s_./-]+/g, " ").trim();
 
 // ------------------------------------------------------------------ shared: Excel import (check, then apply)
-// spec: { title, hint, columns: [[key, [accepted headings...]]], rpc, describe(plan) -> nodes }
+// spec: { title, hint, columns: [[key, [accepted headings...], optional?]], rpc, describe(plan) -> nodes }
 function smImport(spec, reload) {
   const file = h("input", { type: "file", accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const err = h("div", { class: "error", role: "alert" }), out = h("div", {});
@@ -52,9 +52,9 @@ function smImport(spec, reload) {
       const head = sheet.find((r) => r.cells.some((c) => String(c ?? "").trim()));
       if (!head) throw new Error("The sheet is empty.");
       const idx = {};
-      for (const [key, names] of spec.columns) {
+      for (const [key, names, optional] of spec.columns) {
         idx[key] = head.cells.findIndex((c) => names.includes(smNorm(c)));
-        if (idx[key] < 0) throw new Error(`The first row must have a "${names[0]}" heading.`);
+        if (idx[key] < 0 && !optional) throw new Error(`The first row must have a "${names[0]}" heading.`);
       }
       const rows = sheet.filter((r) => r.no > head.no && r.cells.some((c) => String(c ?? "").trim()))
         .map((r) => Object.fromEntries([["row", r.no], ...spec.columns.map(([k]) => [k, k === "code" ? erCellCode(r.cells[idx[k]]) : String(r.cells[idx[k]] ?? "").trim()])]));
@@ -772,7 +772,10 @@ function smClusterForm(k, reload) {
 // ------------------------------------------------------------------ page: Material Master (migration 9300)
 // Standalone master (Material No., Material Description, Brand); not used by any report yet.
 let smMatQuery = "", smMatFilter = "all", smMatPage = 0;
-const SM_MAT_CATEGORIES = ["Export"]; // same list as migration 13700
+// same lists as migration 13800 (sm_material_choice)
+const SM_MAT_CATEGORIES = ["Export", "Pharma Inhouse", "Pharma Toll Out", "Nutraceutical Inhouse", "Nutraceutical Toll Out",
+  "Herbal Toll Out", "Medical Device Gst", "Medical Device Non Gst"];
+const SM_MAT_MARKETS = ["Local", "Export", "Both"];
 async function smMaterialsPage() {
   await smContext();
   const PAGE = 100;
@@ -789,7 +792,8 @@ async function smMaterialsPage() {
     kpis.replaceChildren(erKpi("Materials", erNum(c.materials)), erKpi("Brands", erNum(c.brands)),
       erKpi("Without description", erNum(c.no_description), "Add with Edit", c.no_description ? "warn" : null));
     out.replaceChildren(...table([["Material No.", (m) => smCode(m.material_no)], ["Material Description", (m) => m.material_description || "—"],
-      ["Brand", (m) => h("strong", { text: m.brand })], ["Category", (m) => smMaterialCategory(m, refresh)],
+      ["Brand", (m) => h("strong", { text: m.brand })], ["Category", (m) => smMaterialPick(m, "category", refresh)],
+      ["Market Type", (m) => smMaterialPick(m, "market_type", refresh)],
       ["Updated", (m) => `${erDate(m.updated_at)}${m.updated_by ? ` · ${m.updated_by}` : ""}`],
       ["", (m) => h("div", { class: "actions" },
         h("button", { class: "small secondary", text: "History", onclick: () => smHistory("material", m.material_no, `History: ${m.material_no}`) }),
@@ -809,15 +813,16 @@ async function smMaterialsPage() {
   const actions = [smExcelBtn("Material Master", smMaterialsExportRows),
     smCtx.is_admin ? h("button", { class: "secondary", text: "Upload Excel", onclick: () => smImport({
       title: "Import the Material Master (Excel)",
-      hint: 'One sheet, first row headed "Material No." and "Brand". Existing materials are never changed; differences are listed. '
+      hint: 'One sheet, first row headed "Material No.", "Brand", "Category" and "Market Type" ("Material Description" is optional). Existing materials are never changed; differences are listed. '
         + "A brand already in the master with other capitals keeps the master's spelling. "
         + "The same file cannot be imported twice.",
-      columns: [["code", ["material no", "material", "material number", "material code"]], ["brand", ["brand", "brand name"]]],
+      columns: [["code", ["material no", "material", "material number", "material code"]], ["brand", ["brand", "brand name"]],
+        ["category", ["category"]], ["market_type", ["market type"]], ["description", ["material description", "description"], true]],
       rpc: "sm_material_import",
       describe: (p) => [h("p", { text: `${erNum(p.read)} row(s) read.` }),
         smPlanList("New materials", p.add, (i) => `${i.code} ${i.brand}`),
-        smPlanList("Already in the master, same brand", p.same, (i) => i.code),
-        smPlanList("Already in the master, DIFFERENT brand - not changed", p.different, (i) => `row ${i.row}: ${i.code} file ${i.file_brand} vs ${i.current_brand}`, "warn"),
+        smPlanList("Already in the master, no difference", p.same, (i) => i.code),
+        smPlanList("Already in the master, DIFFERENT - not changed", p.different, (i) => `row ${i.row}: ${i.code} ${i.differences}`, "warn"),
         smPlanList("Repeated in the file - first row used", p.repeats, (i) => `row ${i.row}: ${i.code}${i.conflict ? " (different brand!)" : ""}`, "warn"),
         smPlanList("Brand spelling aligned", p.spelling, (i) => `row ${i.row}: ${i.file} → ${i.used}`, "warn"),
         smPlanList("Invalid rows - skipped", p.invalid, (i) => `row ${i.row}: ${i.why}`, "warn"),
@@ -834,20 +839,21 @@ async function smMaterialsExportRows() {
     all.push(...r.rows);
     if (!r.rows.length || all.length >= r.total) break;
   }
-  return [["Material No.", "Material Description", "Brand", "Category"], ...all.map((m) => [m.material_no, m.material_description || "", m.brand, m.category])];
+  return [["Material No.", "Material Description", "Brand", "Category", "Market Type"], ...all.map((m) => [m.material_no, m.material_description || "", m.brand, m.category, m.market_type])];
 }
 
-// Category cell: a drop-down that saves at once for editors, plain text for viewers
-function smMaterialCategory(m, reload) {
-  if (!smCtx.can_edit) return m.category;
-  const s = sel(m.category, SM_MAT_CATEGORIES.map((c) => [c, c]));
-  s.setAttribute("aria-label", `Category of material ${m.material_no}`);
+// Category / Market Type cell: a drop-down that saves at once for editors, plain text for viewers
+function smMaterialPick(m, key, reload) {
+  if (!smCtx.can_edit) return m[key];
+  const [label, arg, list] = key === "category" ? ["Category", "p_category", SM_MAT_CATEGORIES] : ["Market Type", "p_market_type", SM_MAT_MARKETS];
+  const s = sel(m[key], list.map((c) => [c, c]));
+  s.setAttribute("aria-label", `${label} of material ${m.material_no}`);
   s.addEventListener("change", async () => {
     s.disabled = true;
     try {
-      await smRpc("sm_material_save", { p_material: m.material_no, p_description: m.material_description, p_brand: m.brand, p_new: false, p_category: s.value });
-      erToast(`Material ${m.material_no} saved (category ${s.value}).`); reload();
-    } catch (x) { erToast(x.message); s.value = m.category; s.disabled = false; }
+      await smRpc("sm_material_save", { p_material: m.material_no, p_description: m.material_description, p_brand: m.brand, p_new: false, [arg]: s.value });
+      erToast(`Material ${m.material_no} saved (${label} ${s.value}).`); reload();
+    } catch (x) { erToast(x.message); s.value = m[key]; s.disabled = false; }
   });
   return s;
 }
@@ -856,21 +862,22 @@ function smMaterialForm(m, reload) {
   const code = inp(m ? m.material_no : "", { maxlength: 40, placeholder: "e.g. 1400000784", disabled: !!m });
   const desc = inp(m && m.material_description, { maxlength: 120, placeholder: "SAP material description" });
   const brand = inp(m && m.brand, { maxlength: 60, list: "sm-brands" });
-  const category = sel(m ? m.category : SM_MAT_CATEGORIES[0], SM_MAT_CATEGORIES.map((c) => [c, c]));
+  const pick = (value, list) => sel(value || "", [...(m ? [] : [["", "Choose…"]]), ...list.map((c) => [c, c])]);
+  const category = pick(m && m.category, SM_MAT_CATEGORIES), market = pick(m && m.market_type, SM_MAT_MARKETS);
   const reason = inp("", { maxlength: 300 });
   const list = h("datalist", { id: "sm-brands" });
   smRpc("sm_material_brands").then((rows) => list.replaceChildren(...(rows || []).map((b) => h("option", { value: b })))).catch(() => {});
   const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: m ? "Save changes" : "Add material" });
   const close = erModal(m ? `Edit material ${m.material_no}` : "Add a material",
     h("div", { class: "grid-2" }, field("Material No.", code), field("Brand", brand), field("Material Description", desc),
-      field("Category", category), field("Reason (optional)", reason)), list,
+      field("Category", category), field("Market Type", market), field("Reason (optional)", reason)), list,
     h("p", { class: "hint", text: "A material is never duplicated (leading zeros are ignored)." }),
     err, h("div", { class: "actions" }, ok));
   ok.addEventListener("click", async () => {
     err.textContent = ""; ok.disabled = true;
     try {
       const res = await smRpc("sm_material_save", { p_material: code.value, p_description: desc.value.trim() || null,
-        p_brand: brand.value, p_new: !m, p_reason: reason.value.trim() || null, p_category: category.value });
+        p_brand: brand.value, p_new: !m, p_reason: reason.value.trim() || null, p_category: category.value || null, p_market_type: market.value || null });
       close(); erToast(res.outcome === "unchanged" ? "Nothing changed." : `Material ${res.material_no} saved (brand ${res.brand}).`); reload();
     } catch (x) { err.textContent = x.message; ok.disabled = false; }
   });
@@ -1009,7 +1016,7 @@ const SM_MASTER_NAV = [
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_vendors", "Vendor Master", "Central vendor list from SAP ZVEN. Vendor Type: BP Number starting with 11 is foreign, all others are local."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under; the cluster of each country."],
-  ["sm_materials", "Material Master", "Material No., SAP Material Description, Brand and Category. Standalone master, not used in reports yet."],
+  ["sm_materials", "Material Master", "Material No., SAP Material Description, Brand, Category and Market Type. Standalone master, not used in reports yet."],
   ["sm_clusters", "Cluster Master", "Permanent cluster codes (C01, C02 …) and names used for cluster-wise Export Sales reporting."],
   ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
   ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
