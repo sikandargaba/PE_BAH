@@ -866,6 +866,9 @@ function smMaterialForm(m, reload) {
   const pick = (value, list) => sel(value || "", [...(m ? [] : [["", "Choose…"]]), ...list.map((c) => [c, c])]);
   const category = pick(m && m.category, SM_MAT_CATEGORIES), market = pick(m && m.market_type, SM_MAT_MARKETS);
   const discount = inp(m && m.staff_discount, { type: "number", min: 0, max: 100, step: 0.01, placeholder: "e.g. 29 (empty = none)" });
+  // an Export material has no staff discount (migration 14100)
+  const setDiscount = () => { discount.disabled = market.value === "Export"; if (discount.disabled) discount.value = ""; };
+  market.addEventListener("change", setDiscount); setDiscount();
   const reason = inp("", { maxlength: 300 });
   const list = h("datalist", { id: "sm-brands" });
   smRpc("sm_material_brands").then((rows) => list.replaceChildren(...(rows || []).map((b) => h("option", { value: b })))).catch(() => {});
@@ -873,7 +876,7 @@ function smMaterialForm(m, reload) {
   const close = erModal(m ? `Edit material ${m.material_no}` : "Add a material",
     h("div", { class: "grid-2" }, field("Material No.", code), field("Brand", brand), field("Material Description", desc),
       field("Category", category), field("Market Type", market), field("Staff Discount %", discount), field("Reason (optional)", reason)), list,
-    h("p", { class: "hint", text: "A material is never duplicated (leading zeros are ignored)." }),
+    h("p", { class: "hint", text: "A material is never duplicated (leading zeros are ignored). An Export material has no staff discount." }),
     err, h("div", { class: "actions" }, ok));
   ok.addEventListener("click", async () => {
     err.textContent = "";
