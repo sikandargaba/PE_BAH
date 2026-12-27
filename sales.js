@@ -888,6 +888,43 @@ function smMaterialForm(m, reload) {
   });
 }
 
+// ------------------------------------------------------------------ page: Category Master (migration 14000)
+// Standalone master (Category, GST %, Trade Discount %); not used by the Material Master or any report yet.
+async function smCategoriesPage() {
+  await smContext();
+  const rows = await smRpc("sm_categories_list");
+  const refresh = () => render();
+  const content = [h("section", { class: "card" }, ...table([["Category", (c) => h("strong", { text: c.category })],
+    ["GST %", (c) => `${c.gst}%`], ["Trade Discount %", (c) => `${c.trade_discount}%`],
+    ["Updated", (c) => `${erDate(c.updated_at)}${c.updated_by ? ` · ${c.updated_by}` : ""}`],
+    ["", (c) => h("div", { class: "actions" },
+      h("button", { class: "small secondary", text: "History", onclick: () => smHistory("category", String(c.id), `History: ${c.category}`) }),
+      smCtx.can_edit ? h("button", { class: "small secondary", text: "Edit", onclick: () => smCategoryForm(c, refresh) }) : null)]],
+    rows, "No categories yet."))];
+  const actions = [smExcelBtn("Category Master", () => [["Category", "GST %", "Trade Discount %"], ...rows.map((c) => [c.category, c.gst, c.trade_discount])]),
+    smCtx.can_edit ? h("button", { class: "primary", text: "Add category", onclick: () => smCategoryForm(null, refresh) }) : null];
+  return { actions, content };
+}
+
+function smCategoryForm(c, reload) {
+  const name = inp(c ? c.category : "", { maxlength: 60, placeholder: "e.g. Pharma Inhouse" });
+  const pct = (v, eg) => inp(v, { type: "number", min: 0, max: 100, step: 0.01, placeholder: eg });
+  const gst = pct(c ? c.gst : "", "e.g. 18"), trade = pct(c ? c.trade_discount : "", "e.g. 15");
+  const reason = inp("", { maxlength: 300 });
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: c ? "Save changes" : "Add category" });
+  const close = erModal(c ? `Edit ${c.category}` : "Add a category",
+    h("div", { class: "grid-2" }, field("Category", name), field("GST %", gst), field("Trade Discount %", trade), field("Reason (optional)", reason)),
+    h("p", { class: "hint", text: "Enter 18 for 18%. Enter 0 when there is none." }), err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = ""; ok.disabled = true;
+    try {
+      const res = await smRpc("sm_category_save", { p_id: c ? c.id : null, p_category: name.value, p_gst: String(gst.value).trim(),
+        p_trade_discount: String(trade.value).trim(), p_reason: reason.value.trim() || null });
+      close(); erToast(res.outcome === "unchanged" ? "Nothing changed." : `Category ${res.category} saved.`); reload();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; }
+  });
+}
+
 // ------------------------------------------------------------------ page: Vendor Master (migration 12600)
 // BP Number, BP Name, Type of Business from SAP ZVEN (task "Vendor Master (ZVEN)"); Vendor Type is BAH's: BP Number
 // starting with 11 = foreign, all others = local. SAP is the source, so there is no add, edit or upload here.
@@ -1022,10 +1059,11 @@ const SM_MASTER_NAV = [
   ["sm_vendors", "Vendor Master", "Central vendor list from SAP ZVEN. Vendor Type: BP Number starting with 11 is foreign, all others are local."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under; the cluster of each country."],
   ["sm_materials", "Material Master", "Material No., SAP Material Description, Brand, Category, Market Type and Staff Discount %. Standalone master, not used in reports yet."],
+  ["sm_categories", "Category Master", "GST % and Trade Discount % of each product category. Standalone master, not used in reports yet."],
   ["sm_clusters", "Cluster Master", "Permanent cluster codes (C01, C02 …) and names used for cluster-wise Export Sales reporting."],
   ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
   ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
 const SM_OPS_NAV = [["sm_export", "Export Sales", "SAP export sales invoices (ZSDCY), loaded daily, and the load history."]];
-const SM_VIEWS = { sm_customers: smCustomersPage, sm_vendors: smVendorsPage, sm_mapping: smMappingPage, sm_clusters: smClustersPage, sm_materials: smMaterialsPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
+const SM_VIEWS = { sm_customers: smCustomersPage, sm_vendors: smVendorsPage, sm_mapping: smMappingPage, sm_clusters: smClustersPage, sm_materials: smMaterialsPage, sm_categories: smCategoriesPage, sm_rates: smRatesPage, sm_plan: smPlanPage,
                    sm_export: smExportSalesPage };
 const SM_ADMIN_VIEWS = { sm_access: smAccessPage };
