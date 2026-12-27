@@ -82,7 +82,7 @@ function smPlanList(label, items, fmtItem, tone) {
 // history of one record in a modal
 async function smHistory(entity, key, title) {
   const rows = await smRpc("sm_master_history_list", { p_entity: entity, p_key: key, p_limit: 100 });
-  const show = (j) => (j ? Object.entries(j).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${v}`).join(", ") : "—");
+  const show = (j) => (j ? Object.entries(j).filter(([k, v]) => k !== "description_source" && v !== null && v !== "").map(([k, v]) => `${k}: ${v}`).join(", ") : "—");
   erModal(title, ...table([["When", (r) => fmt(r.at)], ["Change", (r) => r.action], ["Before", (r) => show(r.before)],
     ["After", (r) => show(r.after)], ["By", (r) => r.actor || "—"], ["Reason / file", (r) => r.reason || r.file_name || "—"]],
     rows, "No changes recorded."));
@@ -772,7 +772,7 @@ function smClusterForm(k, reload) {
 // ------------------------------------------------------------------ page: Material Master (migration 9300)
 // Standalone master (Material No., Material Description, Brand); not used by any report yet.
 let smMatQuery = "", smMatFilter = "all", smMatPage = 0;
-const SM_DESC_SRC = { sap: "SAP", manual: "Manual" };
+const SM_MAT_CATEGORIES = ["Export"]; // same list as migration 13700
 async function smMaterialsPage() {
   await smContext();
   const PAGE = 100;
@@ -789,7 +789,7 @@ async function smMaterialsPage() {
     kpis.replaceChildren(erKpi("Materials", erNum(c.materials)), erKpi("Brands", erNum(c.brands)),
       erKpi("Without description", erNum(c.no_description), "Add with Edit", c.no_description ? "warn" : null));
     out.replaceChildren(...table([["Material No.", (m) => smCode(m.material_no)], ["Material Description", (m) => m.material_description || "—"],
-      ["Brand", (m) => h("strong", { text: m.brand })], ["Description from", (m) => SM_DESC_SRC[m.description_source] || "—"],
+      ["Brand", (m) => h("strong", { text: m.brand })], ["Category", (m) => smMaterialCategory(m, refresh)],
       ["Updated", (m) => `${erDate(m.updated_at)}${m.updated_by ? ` · ${m.updated_by}` : ""}`],
       ["", (m) => h("div", { class: "actions" },
         h("button", { class: "small secondary", text: "History", onclick: () => smHistory("material", m.material_no, `History: ${m.material_no}`) }),
@@ -834,27 +834,43 @@ async function smMaterialsExportRows() {
     all.push(...r.rows);
     if (!r.rows.length || all.length >= r.total) break;
   }
-  return [["Material No.", "Material Description", "Brand"], ...all.map((m) => [m.material_no, m.material_description || "", m.brand])];
+  return [["Material No.", "Material Description", "Brand", "Category"], ...all.map((m) => [m.material_no, m.material_description || "", m.brand, m.category])];
+}
+
+// Category cell: a drop-down that saves at once for editors, plain text for viewers
+function smMaterialCategory(m, reload) {
+  if (!smCtx.can_edit) return m.category;
+  const s = sel(m.category, SM_MAT_CATEGORIES.map((c) => [c, c]));
+  s.setAttribute("aria-label", `Category of material ${m.material_no}`);
+  s.addEventListener("change", async () => {
+    s.disabled = true;
+    try {
+      await smRpc("sm_material_save", { p_material: m.material_no, p_description: m.material_description, p_brand: m.brand, p_new: false, p_category: s.value });
+      erToast(`Material ${m.material_no} saved (category ${s.value}).`); reload();
+    } catch (x) { erToast(x.message); s.value = m.category; s.disabled = false; }
+  });
+  return s;
 }
 
 function smMaterialForm(m, reload) {
   const code = inp(m ? m.material_no : "", { maxlength: 40, placeholder: "e.g. 1400000784", disabled: !!m });
   const desc = inp(m && m.material_description, { maxlength: 120, placeholder: "SAP material description" });
   const brand = inp(m && m.brand, { maxlength: 60, list: "sm-brands" });
+  const category = sel(m ? m.category : SM_MAT_CATEGORIES[0], SM_MAT_CATEGORIES.map((c) => [c, c]));
   const reason = inp("", { maxlength: 300 });
   const list = h("datalist", { id: "sm-brands" });
   smRpc("sm_material_brands").then((rows) => list.replaceChildren(...(rows || []).map((b) => h("option", { value: b })))).catch(() => {});
   const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: m ? "Save changes" : "Add material" });
   const close = erModal(m ? `Edit material ${m.material_no}` : "Add a material",
     h("div", { class: "grid-2" }, field("Material No.", code), field("Brand", brand), field("Material Description", desc),
-      field("Reason (optional)", reason)), list,
+      field("Category", category), field("Reason (optional)", reason)), list,
     h("p", { class: "hint", text: "A material is never duplicated (leading zeros are ignored)." }),
     err, h("div", { class: "actions" }, ok));
   ok.addEventListener("click", async () => {
     err.textContent = ""; ok.disabled = true;
     try {
       const res = await smRpc("sm_material_save", { p_material: code.value, p_description: desc.value.trim() || null,
-        p_brand: brand.value, p_new: !m, p_reason: reason.value.trim() || null });
+        p_brand: brand.value, p_new: !m, p_reason: reason.value.trim() || null, p_category: category.value });
       close(); erToast(res.outcome === "unchanged" ? "Nothing changed." : `Material ${res.material_no} saved (brand ${res.brand}).`); reload();
     } catch (x) { err.textContent = x.message; ok.disabled = false; }
   });
@@ -993,7 +1009,7 @@ const SM_MASTER_NAV = [
   ["sm_customers", "Customer Master", "Central customer list for Export and Local sales: codes with leading zeros, country from SAP C/R."],
   ["sm_vendors", "Vendor Master", "Central vendor list from SAP ZVEN. Vendor Type: BP Number starting with 11 is foreign, all others are local."],
   ["sm_mapping", "Country Mapping", "SAP KNA1 C/R codes and the country each one reports under; the cluster of each country."],
-  ["sm_materials", "Material Master", "Material No., SAP Material Description and Brand. Standalone master, not used in reports yet."],
+  ["sm_materials", "Material Master", "Material No., SAP Material Description, Brand and Category. Standalone master, not used in reports yet."],
   ["sm_clusters", "Cluster Master", "Permanent cluster codes (C01, C02 …) and names used for cluster-wise Export Sales reporting."],
   ["sm_rates", "Export Rates Management", "Approved rates per customer, material, currency and month of the financial year."],
   ["sm_plan", "Baseline & Budget", "Opening actuals before SAP data starts, and the monthly budget per country."]];
