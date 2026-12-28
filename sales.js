@@ -955,7 +955,7 @@ async function smProductMrpPage() {
   cat.value = smMrpCategory;
   if (cat.value !== smMrpCategory) cat.value = smMrpCategory = "";
   const seg = h("div", { class: "er-seg", role: "group", "aria-label": "Product filter" });
-  const out = h("div", {}), count = h("span", { class: "muted" });
+  const out = h("div", { class: "mrp-table" }), count = h("span", { class: "muted" });
   const show = () => {
     for (const b of seg.children) b.classList.toggle("on", (b.dataset.v === "issues") === smMrpIssues);
     const words = smMrpQuery.toLowerCase().split(/\s+/).filter(Boolean);
