@@ -1,0 +1,74 @@
+/* PharmEvo Hub dark theme (loaded last). Every rule starts with :root[data-theme=dark], set by theme.js, so the light
+   theme is exactly app.css / export_performance.css / pwa.css. Screen only: a printed page stays light.
+   New components need nothing here while they use the tokens; add a rule only for a colour that is not a token. */
+/* both themes: room for the theme button beside the page name on a phone */
+@media (max-width: 480px) { .topbar { gap: var(--s1); } }
+
+@media screen {
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --blue-700: #9ad4f5; --blue-600: #62bdf0; --blue-500: #2f9fdb; --blue-100: #24507a; --blue-50: #15304f;
+  --bg: #0a1426; --surface: #111e36; --surface-2: #182844; --border: #263857; --border-strong: #41577d;
+  --text: #e9eff9; --text-2: #c6d2e6; --muted: #a0b0cb; --faint: #8fa0bd;
+  --ok: #5ed6a0; --ok-bg: #0f3027; --ok-bd: #1f5f49;
+  --warn: #f7bd63; --warn-bg: #362810; --warn-bd: #6e5120;
+  --bad: #ff9a90; --bad-bg: #3d1c20; --bad-bd: #7d383a;
+  --info: #8fc0ff; --info-bg: #142c50; --info-bd: #2c5189;
+  --brand-fill: #1f64a8; --brand-fill-hover: #2872bd;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow: 0 1px 3px rgba(0, 0, 0, .4), 0 1px 2px rgba(0, 0, 0, .3);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, .55), 0 4px 8px rgba(0, 0, 0, .35);
+}
+
+/* shell: the navy sidebar and the white logo plate are the brand and stay as they are */
+:root[data-theme=dark] .avatar { background: #0f6ba3; }
+:root[data-theme=dark] .topbar { background: rgba(17, 30, 54, .92); }
+:root[data-theme=dark] .icon-btn .dot { background: #c9362b; border-color: var(--surface); }
+:root[data-theme=dark] :is(.icon-btn, .profile-btn, .sb-collapse) { box-shadow: none; }
+:root[data-theme=dark] .nav-scrim, :root[data-theme=dark] .overlay { background: rgba(2, 6, 14, .66); }
+
+/* sign-in: the logo has black and navy lettering, so it keeps a white plate */
+:root[data-theme=dark] .auth { background-image: radial-gradient(circle at 1px 1px, #1c2c49 1px, transparent 0); }
+:root[data-theme=dark] .auth .brand { color: var(--text); }
+:root[data-theme=dark] .auth .brand img { box-sizing: content-box; padding: 12px 18px; border-radius: var(--r-lg); background: #fff; }
+
+/* controls */
+:root[data-theme=dark] :is(button, input, select, textarea):hover { border-color: #5a7199; }
+:root[data-theme=dark] :is(button.primary, .auth button:not(.link)):hover { border-color: var(--brand-fill-hover); }
+:root[data-theme=dark] select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a0b0cb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+:root[data-theme=dark] ::placeholder { color: var(--faint); }
+:root[data-theme=dark] main button.es-pick.on { background: var(--brand-fill); border-color: var(--brand-fill); }
+:root[data-theme=dark] tbody tr:hover td { background: var(--surface-2); }
+:root[data-theme=dark] tr.linked > td { background: var(--blue-50); }
+
+/* dashboard: navy is invisible on a dark card, so the navy series and accents are a lighter blue */
+:root[data-theme=dark] .dash-bar-track { background: #22355a; }
+:root[data-theme=dark] .dash-stage.s2 { border-top-color: #7f9fe0; }
+:root[data-theme=dark] .dash-bar-fill.s2 { background: #7f9fe0; }
+:root[data-theme=dark] .dash-age-item:nth-child(4) .dash-age-col { background: #e2745e; }
+:root[data-theme=dark] .dash-age-item:nth-child(5) .dash-age-col { background: #c94a40; }
+:root[data-theme=dark] .dash-breakdown tr.zero .dash-prefix { opacity: .85; }
+:root[data-theme=dark] .prem-kpi { --tone: #9ab6ee; }
+:root[data-theme=dark] .prem-kpi.amber { --tone: var(--warn); }
+:root[data-theme=dark] .prem-kpi.blue { --tone: var(--info); }
+:root[data-theme=dark] .prem-kpi.green { --tone: var(--ok); }
+:root[data-theme=dark] .prem-kpi.violet { --tone: #bdb0ff; --tone-bg: #2a2454; }
+
+/* solid status colours with white text on them */
+:root[data-theme=dark] .er-done .er-mark { background: #0b7a53; border-color: #0b7a53; }
+:root[data-theme=dark] .er-warning .er-mark { background: #a8530a; border-color: #a8530a; }
+:root[data-theme=dark] .er-failed .er-mark { background: #c0352a; border-color: #c0352a; }
+:root[data-theme=dark] .pwa-bar.offline { background: #a34a08; }
+:root[data-theme=dark] :is(.pwa-bar, .er-toast) { border: 1px solid var(--border-strong); }
+:root[data-theme=dark] .secretbox { background: #081020; }
+
+/* Export Performance (its own variables, see export_performance.css) */
+:root[data-theme=dark] .xp { --bg: #0a1426; --card: #111e36; --ink: #e9eff9; --ink2: #b9c7dd; --ink3: #a0b0cb; --line: #263857; --side: #102b62;
+  --side2: #1b3a78; --ty: #38a6e2; --ly: #64769a; --hero: #1d4f8c; --up: #6fdba8; --upbg: #0f3027; --dn: #ff9a90; --dnbg: #3d1c20;
+  --c0: #38a6e2; --c1: #dc9440; --c2: #7f9fe0; --c3: #b68ae0; --c4: #9aa1a8; --bud: #e07ab8; --wr: #f7bd63; --wrbg: #362810;
+  --hover: #182844; --shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+:root[data-theme=dark] .xp .f select { background-image: none; }
+:root[data-theme=dark] .xp .k[aria-pressed=true] :is(.t, .r) { color: #dbe6f7; }
+:root[data-theme=dark] .xp svg g[opacity="0.45"] { opacity: .75; }   /* months without sales yet */
+:root[data-theme=dark] .xp dialog::backdrop { background: rgba(2, 6, 14, .66); }
+}

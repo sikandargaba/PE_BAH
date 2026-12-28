@@ -293,6 +293,8 @@ const ICONS = {
   releases: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
   install: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
@@ -337,6 +339,21 @@ const initials = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2
 const SECTION_LABEL = (s) => s.toLowerCase().replace(/(^|\s|&\s)\S/g, (c) => c.toUpperCase());
 document.addEventListener("click", () => { document.querySelectorAll(".menu").forEach((m) => { m.hidden = true; }); });   // close the profile menu
 let compactNav = (() => { try { return localStorage.getItem("bah.nav.compact") === "1"; } catch { return false; } })();
+
+// Light / dark button (theme.js). Only the page colours change, so the open page and anything typed in it stay.
+function themeButton() {
+  const theme = window.BAH_THEME;
+  if (!theme) return null;
+  const btn = h("button", { type: "button", class: "icon-btn theme-toggle", onclick: () => theme.toggle() });
+  const show = () => {
+    const label = theme.isDark() ? "Switch to light theme" : "Switch to dark theme";
+    btn.title = label; btn.setAttribute("aria-label", label); btn.replaceChildren(icon(theme.isDark() ? "sun" : "moon"));
+  };
+  themeShown = show; show();
+  return btn;
+}
+let themeShown = null;                                              // redraws the button of the page on screen
+window.addEventListener("bah-theme", () => { if (themeShown) themeShown(); });
 
 function layout(nav) {
   const signOut = async () => {
@@ -387,7 +404,7 @@ function layout(nav) {
     h("div", { class: "spacer" }),
     h("span", { class: "env-pill", title: "Cloud PharmEvo Hub portal" }, icon("cloud"), h("span", { text: "Cloud" })),
     pwa ? h("button", { type: "button", class: "icon-btn app-refresh", title: "Refresh this page", "aria-label": "Refresh this page", onclick: () => pwa.refresh() }, icon("refresh")) : null,
-    bell, h("div", { class: "profile" }, profileBtn, menu));
+    themeButton(), bell, h("div", { class: "profile" }, profileBtn, menu));
   // failed e-mails in the last 7 days (the database limits employees to their own)
   api(`/notifications?select=id&status=eq.failed&created_at=gte.${new Date(Date.now() - 7 * 86400000).toISOString()}&limit=99`)
     .then((rows) => { if (rows && rows.length) { bell.append(h("span", { class: "dot", text: String(rows.length) })); bell.title = `${rows.length} failed e-mail(s) in the last 7 days`; } })
