@@ -570,3 +570,32 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .mrp-table td { padding: 7px 8px; }
 .mrp-table th:nth-child(n+4), .mrp-table td:nth-child(n+4) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mrp-table th:nth-child(n+4) { white-space: normal; }
+
+/* Email Subscriptions */
+.es-form .field { margin-bottom: var(--s4); }
+.es-form div.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.es-form [hidden] { display: none; }
+.es-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.es-dates { display: grid; grid-template-columns: repeat(auto-fill, 44px); }
+main button.es-pick { background: var(--surface); color: var(--text-2); border: 1px solid var(--border-strong); font-weight: 500; }
+main .es-dates button.es-pick { width: 44px; padding: 0; justify-content: center; }
+main button.es-pick.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.es-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+.es-modes label { display: flex; gap: var(--s2); align-items: flex-start; border: 1px solid var(--border-strong); border-radius: var(--r); padding: var(--s3); cursor: pointer; }
+.es-modes label:has(input:checked) { border-color: var(--blue-500); background: var(--blue-50); }
+.es-modes label:has(input:disabled) { cursor: not-allowed; background: var(--surface-2); }
+.es-modes input { width: 16px; height: 16px; margin-top: 2px; flex: none; box-shadow: none; }
+.es-modes span span { display: block; }
+.es-form div.field .hint { font-weight: 400; }
+.es-form > .actions { margin-top: var(--s4); }
+.es-table td { vertical-align: top; }
+.es-table td, .es-log td { white-space: normal; }
+.es-table td:nth-child(1) { min-width: 130px; }
+.es-table td:nth-child(4), .es-log td:nth-child(5) { white-space: nowrap; }
+.es-table td:nth-child(2) { min-width: 116px; }
+main .es-table th, main .es-table td { padding-left: 9px; padding-right: 9px; }
+main .es-table td .actions { flex-wrap: wrap; width: 172px; }
+.es-why { max-width: 260px; }
+.modal.es-log { max-width: 1040px; }
+.es-users { margin-top: var(--s5); }
+@media (max-width: 700px) { .es-modes { grid-template-columns: 1fr; } }

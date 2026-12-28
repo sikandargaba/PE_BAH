@@ -30,6 +30,7 @@ const fmt = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Ka
 const BADGES = { active: "ok", succeeded: "ok", passed: "ok", online: "ok", paused: "warn", waiting_retry: "warn",
   passed_with_warnings: "warn", pending: "info", claimed: "info", failed: "bad", inactive: "", revoked: "bad",
   cancelled: "", offline: "", queued: "info", sending: "info", sent: "ok", invalid: "bad", lease_expired: "bad",
+  retrying: "warn", waiting: "info", "report running": "info", verified: "ok", "not verified": "warn",
   delivered: "ok", delivered_to_junk: "warn", bounced: "bad", not_confirmed: "warn", available: "ok",
   authorised: "ok", enabled: "ok", "not authorised": "", "not enabled": "", "accepted by mail server": "ok" };
 function badge(s) {
@@ -238,6 +239,8 @@ async function start() {
   me.xp_access = await api("/rpc/xp_access", { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
   // Inventory & Sales page (administrators, and users who may see such a report; false before migration 13300)
   me.is_access = await api("/rpc/stock_sales_reports", { method: "POST", body: "{}" }).then((v) => Array.isArray(v) && (me.is_admin || v.length > 0)).catch(() => false);
+  // Email Subscriptions page (administrators and listed users; false before migration 14700)
+  me.es_access = await api("/rpc/es_access", { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
   const reg = await pendingRegistration();                    // invited accounts: name + usage policy first
   if (reg) { renderRegistration(reg); return; }
   tab = (pwa && pwa.resumeTab()) || (me.is_admin ? "admin_dashboard" : "dashboard");   // the user's dashboard; after an update the same page
@@ -315,7 +318,7 @@ const ICONS = {
 };
 const NAV_ICON = { sap_credentials: "key", profile: "user", admin_invitations: "invite", admin_credentials: "key", admin_vms: "server",
   admin_system: "clock", admin_audit: "shield", expense_review: "review", export_performance: "dashboard", inventory_sales: "layers", sm_customers: "users", sm_vendors: "truck", sm_mapping: "layers", sm_rates: "activity", sm_plan: "dashboard", sm_export: "activity", sm_access: "shield", admin_access: "users", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
-  admin_people: "users", runner: "runner", admin_runs: "history", runs: "history", reports: "reports", notifications: "mail",
+  admin_people: "users", runner: "runner", admin_runs: "history", runs: "history", reports: "reports", notifications: "mail", email_subscriptions: "calendar",
   admin_releases: "releases", admin_runner_mgmt: "runner", admin_settings: "settings" };
 // Trusted Types (CSP require-trusted-types-for 'script'): the ONLY markup this portal ever parses is one of the
 // static icons above. The policy refuses everything else, so no other code - ours or injected - can write HTML.
@@ -396,8 +399,9 @@ function layout(nav) {
 // The menu: the role's base list with Master data and Business operations inserted after its first section, each
 // item only for users with access (sm_access / er_access / administrators). Access itself is decided by the database.
 function buildNav() {
-  const base = me.is_admin && typeof ADMIN_TABS !== "undefined" ? ADMIN_TABS : TABS;
   const has = (v) => typeof v !== "undefined";
+  const all = me.is_admin && has(ADMIN_TABS) ? ADMIN_TABS : TABS;
+  const base = me.es_access && has(ES_NAV) ? all.flatMap((n) => (n[0] === "notifications" ? [ES_NAV, n] : [n])) : all;
   const master = me.sm_access && has(SM_MASTER_NAV) ? SM_MASTER_NAV : [];
   const ops = [...(me.sm_access && has(SM_OPS_NAV) ? SM_OPS_NAV : []), ...(me.xp_access && has(XP_NAV) ? XP_NAV : []), ...(me.is_access && has(IS_NAV) ? IS_NAV : []), ...(me.er_access && has(ER_OPS_NAV) ? ER_OPS_NAV : []),
                ...(me.is_admin && has(ADMIN_OPS_NAV) ? ADMIN_OPS_NAV : [])];
@@ -417,12 +421,12 @@ async function render() {
   mainArea().append(body);
   if (pwa) pwa.pageShown(tab, body);
   checkSession();
-  const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]) || (me.er_access && ER_VIEWS[tab]) || (me.sm_access && SM_VIEWS[tab]) || (me.xp_access && XP_VIEWS[tab]) || (me.is_access && IS_VIEWS[tab]) || (me.is_admin && SM_ADMIN_VIEWS[tab]);
+  const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]) || (me.er_access && ER_VIEWS[tab]) || (me.sm_access && SM_VIEWS[tab]) || (me.xp_access && XP_VIEWS[tab]) || (me.is_access && IS_VIEWS[tab]) || (me.is_admin && SM_ADMIN_VIEWS[tab]) || (me.es_access && ES_VIEWS[tab]);
   try {
     const out = await view();
     const paged = !Array.isArray(out);
     body.replaceChildren(pageHead(title, sub, ...(paged ? out.actions || [] : [])), ...(paged ? out.content : out).filter(Boolean));
-    if (tab !== "sap_credentials") mailSignInNotice(body);
+    if (tab !== "sap_credentials" && tab !== "email_subscriptions") mailSignInNotice(body);       // both say it themselves
   } catch (x) { body.replaceChildren(pageHead(title, sub), h("div", { class: "notice warn", text: x.message })); }
 }
 
@@ -900,7 +904,7 @@ const VIEWS = {
   async notifications() {
     const rows = await api("/notifications?select=kind,status,created_at,sent_at,delivery_status,error_class,tasks(name,description)&order=created_at.desc&limit=100");
     return table([["Task", (n) => n.kind === "access_rights" ? "Your access rights" : n.kind === "test" ? "—" : repName(n.tasks)],
-                  ["Type", (n) => n.kind === "success" ? "Report e-mail" : n.kind === "test" ? "Test e-mail" : n.kind === "password_reset" ? "Password reset" : n.kind === "access_rights" ? "Access rights updated" : "Failure notice"],
+                  ["Type", (n) => n.kind === "success" ? "Report e-mail" : n.kind === "subscription" ? "Subscription" : n.kind === "test" ? "Test e-mail" : n.kind === "password_reset" ? "Password reset" : n.kind === "access_rights" ? "Access rights updated" : "Failure notice"],
                   ["Queued", (n) => fmt(n.created_at)],
                   ["E-mail", (n) => h("div", {}, badge(n.status === "sent" ? "accepted by mail server" : n.status),
                                       n.error_class ? h("div", { class: "muted", text: n.error_class }) : null)],
