@@ -100,16 +100,30 @@ async function sapCredentialsPage() {
 
 // ------------------------------------------------------------------ My Credentials: E-mail (21-Dec-2026, migration 11700)
 // The employee's own mailbox: BAH signs in with it to send the report e-mails of their runs, so they come from their own
-// address. Encrypted in this browser for the GitHub mail relay (seal.js); only the relay can open it. Without it (or
-// when the mail server refuses it) BAH's own mailbox sends, as before.
+// address. Encrypted in this browser for the GitHub mail relay (seal.js); only the relay can open it. Mandatory since
+// 28-Dec-2026 (migration 14500): without a password that passed the connection test no report runs and no e-mail is sent.
 const MAIL_TEST_TEXT = {
-  ok: "E-mail sign-in succeeded. Your report e-mails are sent from this address.",
-  invalid_credentials: "The mail server refused the e-mail address or password - save the correct password and test again. Until then your e-mails are sent from the PharmEvo Hub mailbox.",
-  unavailable: "The mail server did not answer - try again later.",
-  network: "The mail server was not reachable from the PharmEvo Hub mail relay - try again later.",
+  ok: "E-mail sign-in succeeded. Your reports can run, and their e-mails are sent from this address.",
+  invalid_credentials: "The mail server refused the e-mail address or password - save the correct password. Until the test passes, your reports do not run and no e-mail is sent.",
+  unavailable: "The mail server did not answer - test again later. Until the test passes, your reports do not run.",
+  network: "The mail server was not reachable from the PharmEvo Hub mail relay - test again later. Until the test passes, your reports do not run.",
   relay_not_ready: "The PharmEvo Hub mail relay cannot use saved e-mail passwords yet - ask the PharmEvo Hub administrator.",
-  error: "The test could not be completed - try again later.",
+  error: "The test could not be completed - test again. Until it passes, your reports do not run.",
 };
+// The signed-in person's e-mail sign-in, or "" when it is verified. The database refuses the run anyway; this says it before the
+// confirmation. null from an older database (function not there yet): no check here.
+async function mailSignInProblem() {
+  const s = await optionalRpc("my_mail_sign_in", {}, null);
+  return s && s.verified === false ? `Your e-mail sign-in is not verified: ${s.problem}. Open My Credentials > E-mail, save your e-mail password and wait until Test connection has passed, then run the report again.` : "";
+}
+// The notice on top of a page (own reports assigned, sign-in not verified): blocked schedules send no e-mail, so it must be seen here.
+async function mailSignInNotice(body) {
+  const s = await optionalRpc("my_mail_sign_in", {}, null).catch(() => null);
+  if (!s || s.verified !== false || !s.has_reports || !body.isConnected) return;
+  body.querySelector(".pagehead, .page-head, h1")?.after(h("div", { class: "notice warn", role: "alert" },
+    `Your reports are stopped (Run Now and schedule): ${s.problem}. `,
+    h("button", { type: "button", class: "small", text: "Open My Credentials", onclick: () => { tab = "sap_credentials"; render(); } })));
+}
 const MAIL_STATUS = { configured: ["saved", "ok"], not_configured: ["not saved", "warn"], reenter: ["re-enter required", "bad"], auth_failed: ["refused by mail server", "bad"] };
 
 function mailCredentialCard(st) {
@@ -130,8 +144,8 @@ function mailCredentialCard(st) {
     h("dt", { text: "Connection test" }), h("dd", {}, st.test_pending ? badge("pending") : testBadge(result),
       result && st.last_test_at ? ` ${fmt(st.last_test_at)}` : ""),
     st.last_used_at ? h("dt", { text: "Last e-mail sent" }) : null, st.last_used_at ? h("dd", { text: fmt(st.last_used_at) }) : null));
-  if (status === "not_configured") card.append(h("div", { class: "notice", text: "Save your own e-mail address and password so the report e-mails of your runs are sent from your own mailbox. Until then they are sent from the PharmEvo Hub mailbox." }));
-  if (status === "reenter") card.append(h("div", { class: "notice warn", text: "The PharmEvo Hub mail relay received a new key, so your saved e-mail password can no longer be used. Enter it again." }));
+  if (status === "not_configured") card.append(h("div", { class: "notice warn", text: "Required: save your own e-mail address and password. It is tested at once; until the test has passed, your reports do not run (Run Now and schedule) and no e-mail is sent." }));
+  if (status === "reenter") card.append(h("div", { class: "notice warn", text: "The PharmEvo Hub mail relay received a new key, so your saved e-mail password can no longer be used. Enter it again - until then your reports do not run." }));
   if (result && result !== "ok") card.append(h("div", { class: "notice warn", text: MAIL_TEST_TEXT[result] || MAIL_TEST_TEXT.error }));
   if (result === "ok" && status === "configured") card.append(h("div", { class: "hint ok-text", text: MAIL_TEST_TEXT.ok }));
   if (!st.relay_ready) { card.append(h("div", { class: "notice warn", text: MAIL_TEST_TEXT.relay_not_ready })); return card; }
@@ -176,7 +190,7 @@ function mailCredentialCard(st) {
   }
   if (status !== "not_configured") {
     actions.append(h("button", { type: "button", class: "secondary danger", text: "Remove", onclick: async (e) => {
-      if (!confirm("Remove your saved e-mail password?\n\nYour report e-mails are then sent from the PharmEvo Hub mailbox again.")) return;
+      if (!confirm("Remove your saved e-mail password?\n\nYour reports then stop running (Run Now and schedule) and no e-mail is sent until you save a password again.")) return;
       e.target.disabled = true;
       try { await rpc("remove_my_mail_credential"); await refresh(); }
       catch (x) { say("error", x.message); e.target.disabled = false; }

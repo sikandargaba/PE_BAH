@@ -422,6 +422,7 @@ async function render() {
     const out = await view();
     const paged = !Array.isArray(out);
     body.replaceChildren(pageHead(title, sub, ...(paged ? out.actions || [] : [])), ...(paged ? out.content : out).filter(Boolean));
+    if (tab !== "sap_credentials") mailSignInNotice(body);
   } catch (x) { body.replaceChildren(pageHead(title, sub), h("div", { class: "notice warn", text: x.message })); }
 }
 
@@ -543,7 +544,7 @@ async function webHistory(id) {
 }
 
 async function taskDetail(t) {
-  const runs = await api(`/occurrences?select=id,kind,status,due_at,attempts,max_attempts,completed_at,executions(attempt_no,status,started_at,finished_at,row_count,column_count,validation_status,error_class,error_detail,engine),report_files(id,file_name,status)&task_id=eq.${t.id}&order=due_at.desc&limit=50`);
+  const runs = await api(`/occurrences?select=id,kind,status,due_at,attempts,max_attempts,completed_at,failure_detail,executions(attempt_no,status,started_at,finished_at,row_count,column_count,validation_status,error_class,error_detail,engine),report_files(id,file_name,status)&task_id=eq.${t.id}&order=due_at.desc&limit=50`);
   const web = t.report_kind === "web_monitor" ? await webHistory(t.id) : null;
   const back = h("button", { class: "secondary", text: "Back", onclick: () => render() });
   const body = h("div", {}, pageHead(t.name, t.description || "", back),
@@ -553,7 +554,7 @@ async function taskDetail(t) {
       h("dt", { text: "Schedule" }), h("dd", { text: schedText(firstSched(t)) }),
       h("dt", { text: "Next run" }), h("dd", { text: nextRun(t) }))),
     h("div", { class: "card" }, h("h2", { text: "Execution history" }),
-    ...table([["Due", (o) => fmt(o.due_at)], ["Type", (o) => o.kind], ["Status", (o) => badge(o.status)],
+    ...table([["Due", (o) => fmt(o.due_at)], ["Type", (o) => o.kind], ["Status", (o) => h("div", {}, badge(o.status), o.failure_detail ? h("div", { class: "muted", text: o.failure_detail }) : null)],
               ["Attempts", (o) => (o.executions || []).sort((a, b) => a.attempt_no - b.attempt_no).map((e) =>
                  h("div", {}, `#${e.attempt_no} `, badge(e.status), ` ${fmt(e.started_at)} → ${fmt(e.finished_at)}`,
                    e.row_count != null ? (e.status === "succeeded" && e.row_count === 0 ? " · no records found" : ` · ${e.row_count} rows × ${e.column_count} cols`) : "",
@@ -568,7 +569,7 @@ async function taskDetail(t) {
 async function employeeDashboard() {
   const since = new Date(Date.now() - 7 * 86400000).toISOString();
   const [occ, mails] = await Promise.all([
-    api(`/occurrences?select=task_id,status,due_at,tasks(name,description),executions(attempt_no,error_class,error_detail)&status=eq.failed&due_at=gte.${since}&order=due_at.desc&limit=50`)
+    api(`/occurrences?select=task_id,status,due_at,failure_detail,tasks(name,description),executions(attempt_no,error_class,error_detail)&status=eq.failed&due_at=gte.${since}&order=due_at.desc&limit=50`)
       .then((r) => r.filter((o) => visibleTask(o.task_id))),
     api(`/notifications?select=status&created_at=gte.${since}`)]);
   const n = (rows, f) => rows.filter(f).length;
@@ -576,7 +577,7 @@ async function employeeDashboard() {
   const group = (title, ...k) => h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "kpis" }, ...k));
   const failures = occ.slice(0, 5);
   const lastError = (o) => { const e = (o.executions || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
-    return e && e.error_class ? `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : "—"; };
+    return e && e.error_class ? `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : o.failure_detail || "—"; };
   return [
     h("div", { class: "card" }, h("h2", { text: `Welcome, ${me.full_name}` }), h("div", { class: "muted", text: me.email || "" })),
     // dashboard KPIs of the reports this user is assigned to or has View-Only access to (the database decides; none -> nothing shown)
@@ -776,6 +777,8 @@ async function excelOnlySelf(t, ctx, btn, status, viewOnly) {
     if (!ctx.runner) return say("error", "No BAH Runner is registered for you - save your SAP password under My Credentials or install the BAH Runner.");
     if (!ctx.online) return say("error", "Your BAH Runner is offline. Start it with Start BAH Runner on your PC, then try again.");
   }
+  const mailProblem = await mailSignInProblem().catch((x) => x.message);
+  if (mailProblem) return say("error", `Not started: ${mailProblem}`);
   const who = viewOnly ? "Only you and the administrators will see the Excel file." : "The Excel file appears under your Reports.";
   if (!confirm(`Excel only for "${t.description || t.name}".
 
@@ -800,6 +803,8 @@ async function runNowSelf(t, ctx, btn, status) {
     if (!ctx.online) return say("error", "Your BAH Runner is offline. Start it with Start BAH Runner on your PC, then try again.");
     if (live && !ctx.runner.live_permitted) return say("error", "Your BAH Runner was not started for live SAP. Restart it with Start BAH Runner, then try again.");
   }
+  const mailProblem = await mailSignInProblem().catch((x) => x.message);
+  if (mailProblem) return say("error", `Not started: ${mailProblem}`);
   const where = ctx.shared ? "on the shared PharmEvo Hub runner with your SAP user and the SAP password saved under My Credentials"
     : "on your own PC with your SAP user; keep Start BAH Runner open and be present for the SAP login";
   if (live && !confirm(`LIVE SAP Run Now for "${t.name}".\n\nThe report runs ${where}.\n\nStart the live run now?`)) return;
@@ -820,7 +825,7 @@ function watchRun(occurrenceId, btn, status, shared = false) {
   const tick = async () => {
     if (!status.isConnected) return;                              // page changed: stop polling
     let o;
-    try { o = (await api(`/occurrences?select=status,executions(attempt_no,status,row_count,error_class,error_detail)&id=eq.${occurrenceId}`))[0]; }
+    try { o = (await api(`/occurrences?select=status,failure_detail,executions(attempt_no,status,row_count,error_class,error_detail)&id=eq.${occurrenceId}`))[0]; }
     catch { setTimeout(tick, 10000); return; }
     const e = ((o && o.executions) || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
     const s = o ? o.status : "pending";
@@ -828,7 +833,7 @@ function watchRun(occurrenceId, btn, status, shared = false) {
     else if (s === "claimed") say("hint", shared === "web" ? "Running…" : shared ? "Running on the shared PharmEvo Hub runner…" : "Running on your PC - keep Start BAH Runner open…");
     else if (s === "succeeded") { say("hint ok-text", e && e.row_count === 0 ? "Completed - no matching records were found for the selected parameters (this is not an error)."
                                                           : `Completed${e && e.row_count != null ? ` - ${e.row_count} rows` : ""}. See Execution History and Reports.`); if (btn) btn.disabled = false; return; }
-    else if (s === "failed") { say("error", `Failed${e && e.error_class ? `: ${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : ""}. No automatic retry.`); if (btn) btn.disabled = false; return; }
+    else if (s === "failed") { say("error", `Failed${e && e.error_class ? `: ${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : o.failure_detail ? `: ${o.failure_detail}` : ""}. No automatic retry.`); if (btn) btn.disabled = false; return; }
     else if (s === "cancelled") { say("error", "Cancelled."); if (btn) btn.disabled = false; return; }
     if (Date.now() - t0 < 45 * 60000) setTimeout(tick, 5000);
     else say("hint", "Still in progress - check Execution History later.");
@@ -870,7 +875,7 @@ const VIEWS = {
                  rows, "No tasks are assigned to you yet.")];
   },
   async runs() {
-    const rows = await api("/occurrences?select=id,kind,status,due_at,attempts,max_attempts,completed_at,executor_id,employee_id,viewer_run,dashboard_run,tasks(name,description),executions(attempt_no,status,finished_at,row_count,validation_status,error_class),report_files(id,file_name,status)&order=due_at.desc&limit=300");
+    const rows = await api("/occurrences?select=id,kind,status,due_at,attempts,max_attempts,completed_at,failure_detail,executor_id,employee_id,viewer_run,dashboard_run,tasks(name,description),executions(attempt_no,status,finished_at,row_count,validation_status,error_class),report_files(id,file_name,status)&order=due_at.desc&limit=300");
     return searchTable("runs", "Search by task, type or status", [["Task", (o) => repName(o.tasks)],
                   ["Run by", (o) => (o.executor_id ? o.executor_id === me.user_id : o.employee_id === me.user_id) ? (o.viewer_run ? "You (Excel only)" : "You") : "Task run (shared)"],
                   ["Type", runType],
@@ -879,7 +884,7 @@ const VIEWS = {
                   ["Status", (o) => badge(o.status)],
                   ["Last attempt", (o) => { const e = (o.executions || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
                     return e ? h("div", {}, badge(e.status), ` ${e.row_count != null ? rowsText(e) : ""}`,
-                                 e.error_class ? h("div", { class: "muted", text: e.error_class }) : null) : "not started"; }],
+                                 e.error_class ? h("div", { class: "muted", text: e.error_class }) : null) : o.failure_detail || "not started"; }],
                   ["Attempts", (o) => `${o.attempts} / ${o.max_attempts}`],
                   ["Report", reportButtons]], rows, "No task runs yet.", "No runs match your search.");
   },

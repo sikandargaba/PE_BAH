@@ -1299,6 +1299,9 @@ function configSummary(c, source) {
 // one run (report, failure or notice); the workbook is only stored under Reports. The task's e-mail settings and
 // schedule are not changed.
 async function runNow(t, excelOnly = false) {
+  // a web monitor runs and sends as its assigned employee (the database checks that person); every other run is the administrator's own
+  const mailProblem = t.report_kind === "web_monitor" ? "" : await mailSignInProblem().catch((x) => x.message);
+  if (mailProblem) return alert(`Run Now refused: ${mailProblem}`);
   if (t.report_kind === "web_monitor") {
     if (!confirm(`Run "${t.name}" now?\n\nNew items are e-mailed to the task's recipients. Items already sent are not sent again.`)) return;
     try {
@@ -1325,7 +1328,7 @@ async function runNow(t, excelOnly = false) {
 
 // ------------------------------------------------------------------ runs: failures + cancel
 async function adminRuns() {
-  const rows = await api("/occurrences?select=id,kind,status,due_at,attempts,max_attempts,employee_id,executor_id,email_suppressed,tasks(name,description),owner:profiles!occurrences_employee_id_fkey(full_name),executor:profiles!occurrences_executor_id_fkey(full_name),executions(attempt_no,status,finished_at,row_count,validation_status,error_class,error_detail,engine,sap_user)&order=due_at.desc&limit=150");
+  const rows = await api("/occurrences?select=id,kind,status,due_at,attempts,max_attempts,failure_detail,employee_id,executor_id,email_suppressed,tasks(name,description),owner:profiles!occurrences_employee_id_fkey(full_name),executor:profiles!occurrences_executor_id_fkey(full_name),executions(attempt_no,status,finished_at,row_count,validation_status,error_class,error_detail,engine,sap_user)&order=due_at.desc&limit=150");
   return table([["Task", (o) => repName(o.tasks)], ["Assigned employee", (o) => (o.owner || {}).full_name || "—"],
                 ["Executed by", (o) => { const e = (o.executions || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
                    const who = o.executor_id ? (o.executor || {}).full_name || "Administrator" : (o.owner || {}).full_name || "—";
@@ -1334,7 +1337,7 @@ async function adminRuns() {
                 ["Status", (o) => o.email_suppressed ? h("div", {}, badge(o.status), h("div", { class: "muted", text: "Excel only - no e-mail" })) : badge(o.status)],
                 ["Last attempt", (o) => { const e = (o.executions || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
                    return e ? h("div", {}, badge(e.status), ` ${e.engine || ""} ${e.row_count != null ? rowsText(e) : ""}`,
-                     e.error_class ? h("div", { class: "muted", text: `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` }) : null) : "not started"; }],
+                     e.error_class ? h("div", { class: "muted", text: `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` }) : null) : o.failure_detail || "not started"; }],
                 ["", (o) => ["pending", "waiting_retry", "claimed"].includes(o.status)
                    ? h("button", { class: "secondary", text: "Cancel", onclick: async () => {
                        const reason = prompt("Reason for cancelling (3-200 characters):");
