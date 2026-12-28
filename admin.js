@@ -25,7 +25,7 @@ const SYNC_NOTE = "Synchronised from the local PharmEvo Hub: description, execut
 // ------------------------------------------------------------------ Finance & Operations dashboard (redesign 04-Dec-2026)
 // Figures come from the Edge Function dashboard-data: each report's latest successful Excel file (whoever ran it -
 // migration 4600), only for reports the signed-in user may see (migration 5100). Every card names the exact file its
-// figures were read from; "View source Excel" opens that same file through dashboard-source (authorised per task).
+// figures were read from; "Export to Excel" inside Details downloads that same file through dashboard-source (authorised per task).
 // Calculations are unchanged; this block only presents them. Amounts in whole rupees.
 const PKR = new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const pkr = (v) => `PKR ${PKR.format(Math.round(v) || 0)}`;
@@ -58,7 +58,8 @@ async function openSourceExcel(taskId, fileId, btn) {
     saveFile(j.url, j.file_name);                        // 5-minute signed link, audited by the database
   } catch (x) { alert(x.message); } finally { btn.disabled = false; }
 }
-// the discreet source line of a card: "Executed 04 Dec, 01:02 · View source Excel"
+// the discreet source line of a card: "Executed 04 Dec, 01:02 · Details · Update now". The Excel file is downloaded inside
+// Details ("Export to Excel"); the separate "View source Excel" link was removed (owner 28-Dec-2026).
 function sourceLine(taskId, s) {
   if (!s) return h("div", { class: "dash-src" }, h("span", { text: "No successful Excel yet" }), updateButton(taskId));
   const stamp = srcStamp(s);
@@ -66,7 +67,6 @@ function sourceLine(taskId, s) {
     h("span", { text: stamp ? `Executed ${stamp}` : "Executed" }),
     s.file_id ? h("button", { type: "button", class: "link rd-open", text: "Details", title: "Open the complete report data",
       onclick: (e) => openReportDetails(taskId, s, (e.currentTarget.closest(".dash-card, section, .card")?.querySelector("h3, h2")?.textContent) || "Report details") }) : null,
-    s.file_id ? h("button", { type: "button", class: "link", text: "View source Excel", onclick: (e) => openSourceExcel(taskId, s.file_id, e.currentTarget) }) : null,
     updateButton(taskId));
 }
 
@@ -152,7 +152,7 @@ function resumeUpdates(box) {
 
 // "Details" (owner 19-Dec-2026): the complete data of the SAME workbook the card's figures were read from (latest
 // successful run, migration 4600 rule), as a searchable, sortable, scrollable table. dashboard-table authorises exactly like
-// "View source Excel" (bah.authorize_dashboard_source_download, audited); "Export to Excel" downloads that same file.
+// the Excel download (bah.authorize_dashboard_source_download, audited); "Export to Excel" downloads that same file.
 const RD_PAGE = 500;                                             // rows drawn at a time; search and sort cover every row
 const rdNum = (v) => { const t = String(v).trim(); if (!/^\(?-?[\d,]*\.?\d+\)?%?$/.test(t)) return null;
   const n = Number(t.replace(/[(),%]/g, "")); return Number.isFinite(n) ? (t.startsWith("(") ? -n : n) : null; };
@@ -491,7 +491,7 @@ function shipmentSection(sec) {
 // ZMMBR material section (migration 6400, owner 09-Dec-2026): the three material-difference reports in ONE card - per
 // report the materials listed (its latest successful Excel), the consolidated DISTINCT materials, and the materials per
 // category (first two digits of the Material No.). The Excel files stay separate (owner 09-Dec-2026): each report keeps
-// its own "View source Excel"; there is no combined workbook.
+// its own Details; there is no combined workbook.
 function materialSection(sec) {
   const stages = sec.stages || [];
   const head = h("div", { class: "dash-card-head" }, h("h3", { text: sec.title }),
