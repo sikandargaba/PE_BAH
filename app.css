@@ -602,3 +602,4 @@ main .es-table td .actions { flex-wrap: wrap; width: 172px; }
 .modal.es-log { max-width: 1040px; }
 .es-users { margin-top: var(--s5); }
 @media (max-width: 700px) { .es-modes { grid-template-columns: 1fr; } }
+.staging-shot { display: block; max-width: 100%; margin-top: var(--s3); border: 1px solid var(--border-strong); }

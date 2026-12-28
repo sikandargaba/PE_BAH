@@ -938,7 +938,7 @@ async function editPackTask(id, copyOf = null) {
 // releases), VM Management and BAH Runner (package download and installation) pages. Each tab is the unchanged view;
 // the open tab is remembered, so actions that re-render the page (save VM, activate ...) come back to it.
 const RUNNER_TABS = [["central", "Central runner & releases", () => adminReleases()],
-  ["vm", "VM", () => adminVms()], ["package", "Runner package", () => runnerPage()]];
+  ["staging", "Staging test", () => adminStaging()], ["vm", "VM", () => adminVms()], ["package", "Runner package", () => runnerPage()]];
 let runnerTab = "central";
 async function adminRunnerManagement() {
   const panel = h("div", { class: "tab-panel", role: "tabpanel" });
