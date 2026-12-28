@@ -60,13 +60,94 @@ async function openSourceExcel(taskId, fileId, btn) {
 }
 // the discreet source line of a card: "Executed 04 Dec, 01:02 · View source Excel"
 function sourceLine(taskId, s) {
-  if (!s) return h("div", { class: "dash-src", text: "No successful Excel yet" });
+  if (!s) return h("div", { class: "dash-src" }, h("span", { text: "No successful Excel yet" }), updateButton(taskId));
   const stamp = srcStamp(s);
   return h("div", { class: "dash-src", title: s.executed_by ? `Run by ${s.executed_by}${s.sap_user ? ` (SAP ${s.sap_user})` : ""}` : "" },
     h("span", { text: stamp ? `Executed ${stamp}` : "Executed" }),
     s.file_id ? h("button", { type: "button", class: "link rd-open", text: "Details", title: "Open the complete report data",
       onclick: (e) => openReportDetails(taskId, s, (e.currentTarget.closest(".dash-card, section, .card")?.querySelector("h3, h2")?.textContent) || "Report details") }) : null,
-    s.file_id ? h("button", { type: "button", class: "link", text: "View source Excel", onclick: (e) => openSourceExcel(taskId, s.file_id, e.currentTarget) }) : null);
+    s.file_id ? h("button", { type: "button", class: "link", text: "View source Excel", onclick: (e) => openSourceExcel(taskId, s.file_id, e.currentTarget) }) : null,
+    updateButton(taskId));
+}
+
+// "Update now" (owner 28-Dec-2026, migration 14900): the report's assignee and View-Only users refresh the card with their own
+// SAP / FTTS user (an Excel-only run, no e-mail). Before the start: the connections without a passed Test connection are named,
+// otherwise the time the previous load took is shown. dashUpdates = the caller's own reports; nobody else gets the button.
+let dashUpdates = new Map();
+const updateInfo = (taskId) => rpc("dashboard_update_info", taskId ? { p_task: taskId } : {});
+const loadDashUpdates = async () => { try { dashUpdates = new Map((await updateInfo()).map((x) => [x.task_id, x])); } catch { dashUpdates = new Map(); } };
+const duration = (sec) => sec < 60 ? `${Math.max(1, Math.round(sec))} seconds` : `${Math.round(sec / 60)} minute${Math.round(sec / 60) === 1 ? "" : "s"}`;
+const pktTime = (d) => new Date(d).toLocaleTimeString("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", minute: "2-digit" });
+const updateEstimate = (u) => u.last_seconds ? `about ${duration(u.last_seconds)}` : "";
+function updateButton(taskId) {
+  return dashUpdates.has(taskId) ? h("button", { type: "button", class: "link upd-now", "data-task": taskId, text: "Update now",
+    title: "Load the latest figures now with your own SAP / FTTS user", onclick: (e) => updateCard(taskId, e.currentTarget) }) : null;
+}
+function updateMessage(btn, cls, ...content) {                     // one line under the card's source line
+  const line = btn.closest(".dash-src");
+  let msg = line.nextElementSibling;
+  if (!msg || !msg.classList.contains("upd-msg")) { msg = h("div", { role: "status" }); line.after(msg); }
+  msg.className = `upd-msg ${cls}`;
+  msg.replaceChildren(...content);
+}
+async function updateCard(taskId, btn) {
+  btn.disabled = true;
+  const stop = (...content) => { updateMessage(btn, "error", ...content); btn.disabled = false; };
+  try {
+    const u = (await updateInfo(taskId))[0];
+    if (!u) return stop("You can no longer update this report.");
+    if (u.missing.length) {
+      const names = u.missing.length > 1 ? `${u.missing.slice(0, -1).join(", ")} and ${u.missing[u.missing.length - 1]}` : u.missing[0];
+      return stop(`Not started: Test connection has not passed for ${names}. Open My Credentials, save the password and pass Test connection first. `,
+        h("button", { type: "button", class: "small", text: "Open My Credentials", onclick: () => { tab = "sap_credentials"; render(); } }));
+    }
+    if (u.running) return watchUpdate(taskId, btn, u);
+    if (u.used_today >= 5) return stop("Not started: you have already run this report 5 times today. Try again tomorrow.");
+    const est = updateEstimate(u);
+    if (!confirm(`Update this report now?\n\n${est ? `Tentative time: ${est} (the previous load on ${srcStamp({ generated_at: u.last_at })} took that long).`
+      : "Tentative time: not known yet - this report has no previous load."}${u.ahead ? `\n${u.ahead} other report${u.ahead === 1 ? " is" : "s are"} running or waiting first, so it can take longer.` : ""}` +
+      "\n\nIt runs with your own SAP / FTTS user. No e-mail is sent.")) { btn.disabled = false; return; }
+    const r = await rpc("dashboard_update_now", { p_task: taskId, p_request_key: uid() });
+    watchUpdate(taskId, btn, { ...u, running: { occurrence_id: r.occurrence_id, status: "pending", since: new Date().toISOString(), mine: true } });
+  } catch (x) { stop(`Not started: ${x.message}`); }
+}
+// follows a queued or running update every 5 seconds; the dashboard is loaded again when it has finished
+function watchUpdate(taskId, btn, u) {
+  btn.disabled = true;
+  const own = u.running.mine && u.running.occurrence_id, est = updateEstimate(u), t0 = Date.now();
+  const say = (status) => updateMessage(btn, "hint", `${u.running.mine ? "" : "Already being updated. "}${status === "claimed" ? "Updating…" : "Waiting to start…"} ` +
+    `Requested ${pktTime(u.running.since)}${est ? `, tentative time ${est}` : ""}. You can leave this page.`);
+  say(u.running.status);
+  const tick = async () => {
+    if (!btn.isConnected) return;                                  // another page is open: stop following
+    if (Date.now() - t0 > 45 * 60000) return updateMessage(btn, "hint", "Still in progress - check Execution History later.");
+    try {
+      if (own) {
+        const o = (await api(`/occurrences?select=status,failure_detail,executions(attempt_no,error_class,error_detail)&id=eq.${own}`))[0];
+        if (o && ["failed", "cancelled"].includes(o.status)) {
+          const e = (o.executions || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
+          const why = e && e.error_class ? `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : o.failure_detail;
+          updateMessage(btn, "error", `Update ${o.status}${why ? `: ${why}` : ""}. The card still shows the previous figures.`);
+          btn.disabled = false; return;
+        }
+        if (o && o.status === "succeeded") { if (btn.isConnected) render(); return; }
+        if (o) say(o.status);
+      } else {
+        const now = (await updateInfo(taskId))[0];
+        if (!now || !now.running) { if (btn.isConnected) render(); return; }
+        say(now.running.status);
+      }
+    } catch { /* connection problem: next round */ }
+    setTimeout(tick, 5000);
+  };
+  setTimeout(tick, 5000);
+}
+// after the cards are drawn: a card whose update is still running shows it again
+function resumeUpdates(box) {
+  for (const btn of box.querySelectorAll("button.upd-now")) {
+    const u = dashUpdates.get(btn.dataset.task);
+    if (u && u.running) watchUpdate(u.task_id, btn, u);
+  }
 }
 
 // "Details" (owner 19-Dec-2026): the complete data of the SAME workbook the card's figures were read from (latest
@@ -485,8 +566,10 @@ function reportSummaries() {
     try {
       // Expense Review Cockpit summary (18-Dec-2026): admins + cockpit assignees only; null for everyone else
       const erCard = typeof erDashboardCard === "function" ? erDashboardCard().catch(() => null) : Promise.resolve(null);
+      const updates = loadDashUpdates();
       const r = await fetch(`${FN}/dashboard-data`, { method: "POST", body: "{}",
         headers: { apikey: KEY, authorization: `Bearer ${await token()}`, "content-type": "application/json" } });
+      await updates;
       if (r.status === 404) { const er = await erCard; box.replaceChildren(...(er ? [h("div", { class: "dash-grid" }, er)] : [])); return; }
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error("The dashboard figures are not available.");
@@ -501,6 +584,7 @@ function reportSummaries() {
       const trio = items.filter((x) => x.trio), cards = items.map((x) => x.el);
       if (trio.length === 3) cards.splice(items.indexOf(trio[0]), 3, h("div", { class: "dash-wide dash-trio" }, ...trio.map((x) => x.el)));
       box.replaceChildren(...(cards.length ? [h("div", { class: "dash-grid" }, ...cards)] : []));
+      resumeUpdates(box);
     } catch (x) { box.replaceChildren(h("div", { class: "notice", text: x.message })); }
   })();
   return box;
