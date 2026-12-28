@@ -932,12 +932,35 @@ function smCategoryForm(c, reload) {
 // ------------------------------------------------------------------ page: Product MRP (migration 14200)
 // Prices of the materials sold locally (Market Type Local or Both). Everything is calculated by the database (sm_product_mrp_calc) from Material Master, Category
 // Master and the latest SAP MRP; the page only shows it, so there is nothing to edit here.
+// Migration 14400: the task "Product MRP Update (VK13)" reads the MRP from SAP; every comparison and its changes are listed below the products.
+const SM_MRP_BUSY = { queued: "Update from SAP is queued - waiting for the PharmEvo Hub runner…", running: "Update from SAP is running…",
+                      loading: "SAP has finished - the prices are being compared…" };
+const SM_MRP_MAIL = { none: "Not needed", off: "E-mail is off", pending: "Being prepared", queued: "Queued", sending: "Being sent", sent: "Sent", failed: "Failed" };
+const smMrpSapStatus = () => smRpc("sm_product_mrp_sap_status").catch(() => null);      // null: 14400 is not installed yet
+function smMrpLoadDetails(l) {
+  const list = (label, items, f) => smPlanList(label, items, f, "warn");
+  erModal(`SAP MRP comparison: ${fmt(l.at)}`, l.error ? h("div", { class: "notice warn", text: `Nothing was changed: ${l.error}` }) : null,
+    ...table([["Material", (c) => smCode(c.material_no)], ["Product Name", (c) => c.product_name || "—"], ["Change", (c) => (c.kind === "new" ? "New" : "MRP changed")],
+      ["Previous MRP", (c) => (c.old_mrp == null ? "—" : smRate(c.old_mrp, 2))], ["New MRP", (c) => smRate(c.new_mrp, 2)]], l.changes || [], "No new or changed MRP."),
+    list("In SAP but not in the Material Master - not loaded", l.unmatched, (i) => `${i.code}${i.mrp == null ? "" : ` (${smRate(i.mrp, 2)})`}`),
+    list("Not loaded", l.problems, (i) => `${i.code}: ${i.why}`), list("Not in the SAP list - last SAP MRP kept", l.missing, (i) => i));
+}
+function smMrpSapCard(st) {
+  const e = st.email || {}, to = [...(e.to || []), ...(e.cc || []).map((a) => `${a} (CC)`)];
+  return h("section", { class: "card" }, h("h2", { text: "SAP updates (VK13)" }),
+    h("p", { class: "muted", text: `Change e-mail: ${e.enabled && to.length ? to.join(", ") : "off"}. It is sent only when a new or changed MRP is found; recipients are set in the task's e-mail settings.` }),
+    ...table([["SAP run", (l) => fmt(l.at)], ["Duration", (l) => (l.seconds == null ? "—" : `${Math.floor(l.seconds / 60)} min ${l.seconds % 60} s`)], ["Rows read", (l) => erNum(l.rows)],
+      ["Result", (l) => h("span", { class: `badge ${{ loaded: "ok", failed: "bad" }[l.status] || "info"}`, text: { loaded: "Compared", failed: "Not loaded" }[l.status] || "Comparing" })],
+      ["New", (l) => (l.added == null ? "—" : erNum(l.added))], ["Changed", (l) => (l.changed == null ? "—" : erNum(l.changed))],
+      ["Not in Material Master", (l) => erNum((l.unmatched || []).length)], ["E-mail", (l) => SM_MRP_MAIL[l.notice] || l.notice],
+      ["", (l) => h("button", { class: "small secondary", text: "Details", onclick: () => smMrpLoadDetails(l) })]], st.loads || [], "No SAP update yet."));
+}
 let smMrpQuery = "", smMrpCategory = "", smMrpIssues = false;
 const SM_MRP_PRICES = [["SAP MRP", "sap_mrp"], ["MRP Inclusive GST", "mrp_inc"], ["TP Exclusive GST", "tp_exc"], ["TP Inclusive GST", "tp_inc"]];
 const SM_MRP_STAFF = [["Staff Rates Exclusive GST", "staff_exc"], ["Staff Rates Inclusive GST", "staff_inc"]];
 async function smProductMrpPage() {
   await smContext();
-  const data = await smRpc("sm_product_mrp_list"), rows = data.rows || [], last = data.last_upload;
+  const [data, sap] = await Promise.all([smRpc("sm_product_mrp_list"), smMrpSapStatus()]), rows = data.rows || [], last = data.last_upload;
   const refresh = () => render();
   const bad = rows.filter((r) => r.issues.length).length, noMrp = rows.filter((r) => r.sap_mrp == null).length;
   const missing = (t) => h("span", { class: "badge bad", text: t });
@@ -970,7 +993,35 @@ async function smProductMrpPage() {
   search.addEventListener("input", () => { smMrpQuery = search.value.trim(); show(); });
   cat.addEventListener("change", () => { smMrpCategory = cat.value; show(); });
   show();
-  const actions = [smExcelBtn("Product MRP", () => smProductMrpExportRows(rows)),
+  // SAP update (VK13): state, last comparison, start now
+  const good = sap && (sap.loads || []).find((l) => l.status === "loaded"), sapNote = h("div", {});
+  const update = sap && sap.can_refresh ? h("button", { class: "secondary", text: "Update from SAP" }) : null;
+  const sapState = (s) => {
+    const busy = SM_MRP_BUSY[s.state], unmatched = good ? good.unmatched || [] : [];
+    const warn = { run_failed: `The last SAP run failed (${fmt(s.at)}). The prices below are unchanged; see Execution History.`,
+      load_failed: `SAP finished, but its price list was not accepted: ${s.error || "unknown error"}. The prices below are unchanged.`,
+      no_data: `The last SAP run (${fmt(s.at)}) returned no prices. The prices below are unchanged.` }[s.state];
+    sapNote.replaceChildren(...[busy ? h("div", { class: "notice", role: "status", text: busy }) : null, warn ? h("div", { class: "notice warn", text: warn }) : null,
+      smPlanList("In SAP but not in the Material Master - not loaded", unmatched, (i) => i.code, "warn")].filter(Boolean));
+    if (update) update.disabled = !!busy;
+    return !!busy;
+  };
+  const watch = () => setTimeout(async () => {                               // until the update ends or the page is left
+    if (!sapNote.isConnected) return;
+    const s = await smMrpSapStatus();
+    if (!sapNote.isConnected) return;
+    if (!s || sapState(s)) watch(); else { erToast("SAP update finished."); render(); }
+  }, 10000);
+  if (update) update.addEventListener("click", async () => {
+    if (!confirm("Update the SAP MRP from SAP (VK13) now?\n\nThe report runs with your SAP user. New and changed prices replace the saved ones; if there are any, the change e-mail is sent to the recipients of the task.")) return;
+    update.disabled = true;
+    try {
+      await smRpc("employee_run_now", { p_task: sap.task_id, p_request_key: uid(), p_confirm_live: true });
+      sapState({ state: "queued" }); watch();
+    } catch (x) { erToast(`Not started: ${x.message}`); update.disabled = false; }
+  });
+  if (sap && sapState(sap)) watch();
+  const actions = [smExcelBtn("Product MRP", () => smProductMrpExportRows(rows)), update,
     smCtx.is_admin ? h("button", { class: "primary", text: "Upload SAP MRP", onclick: () => smImport({
       title: "Upload SAP MRP (Excel)",
       hint: 'One sheet, first row headed "Material" and "SAP MRP"; other columns are ignored. New prices replace the old ones; a material that is not in the file keeps its last SAP MRP.',
@@ -988,10 +1039,11 @@ async function smProductMrpPage() {
         smPlanList("Invalid rows - skipped", p.invalid, (i) => `row ${i.row}: ${i.code || ""} ${i.why}`, "warn"),
         smPlanList("Local market materials missing from the file", p.missing, (i) => `${i.code}${i.keeps == null ? " (no SAP MRP yet)" : ` (keeps ${smRate(i.keeps)})`}`, "warn")],
     }, refresh) }) : null];
-  return { actions, content: [h("div", { class: "kpis" }, erKpi("Products", erNum(rows.length), "Market Type Local or Both"),
+  return { actions, content: [sapNote, h("div", { class: "kpis" }, erKpi("Products", erNum(rows.length), "Market Type Local or Both"),
     erKpi("With missing inputs", erNum(bad), null, bad ? "warn" : null), erKpi("Without SAP MRP", erNum(noMrp), null, noMrp ? "warn" : null),
-    erKpi("Last SAP MRP upload", last ? erDate(last.at) : "—", last ? [last.file_name, last.by].filter(Boolean).join(" · ") : "Nothing uploaded yet")),
-    h("section", { class: "card" }, h("div", { class: "er-toolbar" }, seg, cat, search, count), out)] };
+    erKpi("Last SAP MRP upload", last ? erDate(last.at) : "—", last ? [last.file_name, last.by].filter(Boolean).join(" · ") : "Nothing uploaded yet"),
+    good ? erKpi("Last SAP update", erDate(good.at), `${fmt(good.at).split(",").pop().trim()} · ${erNum(good.added)} new, ${erNum(good.changed)} changed`) : null),
+    h("section", { class: "card" }, h("div", { class: "er-toolbar" }, seg, cat, search, count), out), sap && sap.state !== "not_set_up" ? smMrpSapCard(sap) : null] };
 }
 // the complete report, whatever is filtered on the page; prices keep all decimals
 function smProductMrpExportRows(rows) {

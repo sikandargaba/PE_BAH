@@ -1453,7 +1453,7 @@ function scheduleText(s) {
   if (!s) return "no schedule";
   const t = String(s.run_time || "").slice(0, 5);
   const wd = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][s.weekday] || `day ${s.weekday}`;   // ISO weekday
-  const day = { daily: "daily", weekly: `every ${wd}`, fortnightly: "fortnightly",
+  const day = { daily: "daily", weekdays: "Monday to Friday", weekly: `every ${wd}`, fortnightly: "fortnightly",
                 monthly: s.month_day ? `monthly (day ${s.month_day})` : "monthly (last day)" }[s.frequency] || s.frequency;
   return `${day} at ${t} PKT${s.status !== "active" ? ` (${s.status})` : ""}`;
 }

@@ -450,7 +450,7 @@ function searchTable(key, placeholder, cols, rows, empty, noMatch, extra = () =>
 const WEEKDAYS = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const schedText = (s) => {
   if (!s || s.status === "inactive") return "No schedule (manual only)";
-  const when = { daily: "Daily", weekly: `Weekly on ${WEEKDAYS[s.weekday || 0]}`, fortnightly: `Every 14 days from ${s.anchor_date}`,
+  const when = { daily: "Daily", weekdays: "Monday to Friday", weekly: `Weekly on ${WEEKDAYS[s.weekday || 0]}`, fortnightly: `Every 14 days from ${s.anchor_date}`,
                  monthly: s.last_day_of_month ? "Monthly on the last day" : `Monthly on day ${s.month_day}` }[s.frequency] || s.frequency;
   return `${when} at ${s.run_time.slice(0, 5)} Asia/Karachi${s.status === "paused" ? " (paused)" : ""}`;
 };
@@ -503,7 +503,7 @@ function nextRun(t) {
   for (let i = 0; i < 400; i++, d += dayMs) {
     const day = new Date(d), dow = ((day.getUTCDay() + 6) % 7) + 1;
     const last = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0)).getUTCDate();
-    const ok = s.frequency === "daily" || (s.frequency === "weekly" && dow === s.weekday)
+    const ok = s.frequency === "daily" || (s.frequency === "weekdays" && dow <= 5) || (s.frequency === "weekly" && dow === s.weekday)
       || (s.frequency === "fortnightly" && s.anchor_date && d >= Date.parse(s.anchor_date) && Math.round((d - Date.parse(s.anchor_date)) / dayMs) % 14 === 0)
       || (s.frequency === "monthly" && (s.last_day_of_month ? day.getUTCDate() === last : day.getUTCDate() === Math.min(s.month_day, last)));
     const at = d + (hh * 60 + mm) * 60000 - 5 * 3600000;        // Karachi time -> UTC
@@ -592,7 +592,7 @@ async function employeeDashboard() {
 // an active assignee and accepts nothing else). The report, run target, run mode, status, the administrator's
 // "run on schedule" switch and the assigned employees are shown read-only: only an administrator can change them.
 const MY_FREQS = { standard: [["daily", "Daily"], ["weekly", "Weekly"], ["fortnightly", "Every 14 days"], ["monthly", "Monthly"]],
-                   dynamic: [["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"]], month_end_pack: [["monthly", "Monthly"]] };
+                   dynamic: [["daily", "Daily"], ["weekdays", "Monday to Friday"], ["weekly", "Weekly"], ["monthly", "Monthly"]], month_end_pack: [["monthly", "Monthly"]] };
 const MY_KIND = { standard: "Static report", dynamic: "Dynamic report", month_end_pack: "Monthly reporting", web_monitor: "Web monitor" };   // display only
 // Second report of a task (e.g. "Employees with Multiple Assets"): the Asset Codes left out BEFORE assets are counted.
 // Read and saved by bah.task_exclusions / bah.save_task_exclusions (administrators and the task's assignees).
