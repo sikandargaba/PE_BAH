@@ -626,6 +626,7 @@ async function editDynamicTask(id) {
       const keep = !pend && f.def.value === (t.dynamic_report_id || "");
       const row = { name: f.name.value.trim(), description: pend ? dynName(pend) : (config.report_name || t.description || null),
                     connection_id: await taskConnection(base, conn), execution_target: "live_sap", execution_mode: f.mode.value, status: f.status.value,
+                    scheduled_live_enabled: f.mode.value !== "manual_only", // "Run on schedule" follows the mode, also when the mode is unchanged (as in admin.js)
                     template_id: null, template_version: null,
                     dynamic_report_id: pend ? pend.id : keep ? (t.dynamic_report_id || null) : null,
                     dynamic_report_version: pend ? pend.version : keep ? (t.dynamic_report_version || null) : null };
@@ -875,6 +876,7 @@ async function editPackTask(id, copyOf = null) {
       const problems = await api("/rpc/pack_config_problems", { method: "POST", body: JSON.stringify({ p_config: config }) });
       if (problems && problems.length) throw new Error("Please correct the reports: " + problems.join("; "));
       const row = { name: f.name.value.trim(), description: f.title.value.trim(), connection_id: conn.id, execution_target: "live_sap",
+                    scheduled_live_enabled: f.mode.value !== "manual_only", // "Run on schedule" follows the mode, also when the mode is unchanged (as in admin.js)
                     execution_mode: f.mode.value, status: f.status.value, template_id: null, template_version: null };
       const saved = id ? (await api(`/tasks?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(row), headers: { prefer: "return=representation" } }))[0]
                        : (await api("/tasks", { method: "POST", body: JSON.stringify({ ...row, report_kind: "month_end_pack", created_by: me.user_id }), headers: { prefer: "return=representation" } }))[0];
