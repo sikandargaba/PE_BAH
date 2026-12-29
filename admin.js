@@ -563,26 +563,25 @@ function materialSection(sec) {
   return card;
 }
 
-// "How long it has waited" (design 29-Dec-2026): every report with an ageing summary on ONE age scale, fresh on the left,
-// oldest on the right. Display only: the figures are the ones of the cards below. Reports are never added together, and each
-// row is drawn to its own scale (block area = amount / largest amount per step of that row); every amount is also written out.
-const AGE_STEPS = ["0–15", "16–30", "31–60", "61–90", "Above 90"];
-function ageSpan(bucket) {                                           // -> [first step, number of steps] or null
-  const t = String(bucket).replace(/\s/g, "");
-  if (/^(above90|>90|90\+|over90)/i.test(t)) return [4, 1];
-  const m = /^(\d+)[–-](\d+)/.exec(t);
-  return m ? { "0-15": [0, 1], "16-30": [1, 1], "0-30": [0, 2], "31-60": [2, 1], "61-90": [3, 1] }[`${m[1]}-${m[2]}`] || null : null;
+// "Open items by age" (owner 29-Dec-2026: compact and sober): one line per report with an ageing summary, four age bands.
+// Display only: the figures are the ones of the cards below. 0–15 and 16–30 of the SAME report are shown as 0–30; reports are
+// never added together.
+const AGE_BANDS = ["0–30", "31–60", "61–90", "Above 90"];
+function ageBand(bucket) {                                           // -> index in AGE_BANDS or -1
+  const t = String(bucket).replace(/\s/g, "").replace(/-/g, "–");
+  if (/^(above90|>90|90\+|over90)/i.test(t)) return 3;
+  const m = /^\d+–\d+/.exec(t);
+  return m ? { "0–15": 0, "16–30": 0, "0–30": 0, "31–60": 1, "61–90": 2 }[m[0]] ?? -1 : -1;
 }
 function ageRows(items) {
   const out = [];
   const add = (name, unit, list, el) => {
-    const cells = list.map((x) => ({ ...x, span: ageSpan(x.bucket) }));
-    const dated = cells.filter((c) => c.span);
+    const dated = list.filter((x) => ageBand(x.bucket) >= 0);
     if (!dated.some((c) => c.count || c.value)) return;
     const money = dated.some((c) => c.value !== null && c.value !== undefined);
-    const amount = (c) => (money ? c.value : c.count) || 0;
-    out.push({ name, unit, el, money, amount, cells: dated.sort((a, b) => a.span[0] - b.span[0]), old: dated.filter((c) => c.span[0] === 4).reduce((a, c) => a + amount(c), 0),
-      apart: cells.filter((c) => !c.span && (c.count || c.value)).length });
+    const bands = AGE_BANDS.map((_, b) => dated.filter((x) => ageBand(x.bucket) === b)
+      .reduce((t, x) => ({ v: t.v + ((money ? x.value : x.count) || 0), n: t.n + (x.count || 0) }), { v: 0, n: 0 }));
+    out.push({ name, unit, el, money, bands, old: bands[3].v, apart: list.some((x) => ageBand(x.bucket) < 0 && (x.count || x.value)) });
   };
   for (const { src, el } of items) {
     if (!src) continue;
@@ -614,34 +613,24 @@ function dashProblems(items) {
 function ageLead(items) {
   const rows = ageRows(items);
   if (!rows.length) return null;
-  const top = rows.find((r) => r.money && r.old > 0) || rows.find((r) => r.old > 0);
   const amt = (r, v) => (r.money ? (v < 0 ? `(${pkr(-v)})` : pkr(v)) : `${num(v)} ${r.unit}`);
-  const title = top ? h("h2", {}, h("strong", { text: amt(top, top.old) }), ` in ${top.name} ${top.money || top.old === 1 ? "has" : "have"} waited more than 90 days`)
-    : h("h2", { text: "Nothing has waited more than 90 days" });
+  const top = rows.find((r) => r.money && r.old > 0) || rows.find((r) => r.old > 0);
   const problems = dashProblems(items);
-  const line = (r) => {
-    const big = Math.max(1, ...r.cells.map((c) => Math.max(0, r.amount(c)) / c.span[1]));
-    const cells = [];
-    let at = 0;
-    const gap = (n) => { if (n > 0) cells.push(h("td", { colspan: n, class: "age-gap" })); };
-    for (const c of r.cells) {
-      gap(c.span[0] - at); at = c.span[0] + c.span[1];
-      const v = r.amount(c), block = h("span", { class: `age-block a${c.span[0] + c.span[1]}`, "aria-hidden": "true" });
-      block.style.height = `${v > 0 ? Math.max(4, Math.round(v / c.span[1] / big * 100)) : 0}%`;
-      cells.push(h("td", { colspan: c.span[1], class: `${c.span[0] === 4 ? "old" : ""}${v ? "" : " none"}`,
-        title: `${r.name}, ${c.bucket} days: ${amt(r, v)}${r.money && c.count !== null && c.count !== undefined ? `, ${num(c.count)} ${r.unit}` : ""}` },
-        h("div", { class: "age-plot" }, block), h("span", { class: "age-fig", text: v ? (r.money ? pkrPlain(v) : num(v)) : "0" })));
-    }
-    gap(5 - at);
-    return h("tr", {}, h("th", { scope: "row" }, h("button", { type: "button", class: "link age-name", title: `Show ${r.name}`, onclick: () => showCard(r.el) }, r.name),
-      h("small", { text: `${r.money ? "PKR" : r.unit}${r.apart ? ", some without an age" : ""}` })), ...cells);
-  };
-  return h("section", { class: "age-lead", "aria-label": "How long open items have waited" }, title,
+  const line = (r) =>
+    h("tr", {}, h("th", { scope: "row" }, h("button", { type: "button", class: "link age-name", title: `Show ${r.name}`, onclick: () => showCard(r.el) }, r.name),
+      !r.money || r.apart ? h("small", { text: [r.money ? "" : r.unit, r.apart ? "some without an age" : ""].filter(Boolean).join(", ") }) : null),
+      ...r.bands.map((b, i) => h("td", { class: `num${i === 3 ? " old" : ""}${b.v ? "" : " none"}`,
+        title: `${r.name}, ${AGE_BANDS[i]} days: ${amt(r, b.v)}${r.money && b.n ? `, ${num(b.n)} ${r.unit}` : ""}`,
+        text: b.v ? (r.money ? pkrPlain(b.v) : num(b.v)) : "0" })));
+  return h("section", { class: "age-lead", "aria-label": "Open items by age" },
+    h("div", { class: "age-head" }, h("h2", { text: "Open items by age" }),
+      h("p", {}, ...(top ? ["Largest above 90 days: ", h("strong", { text: top.name }), `, ${amt(top, top.old)}`] : ["Nothing is above 90 days"]))),
     problems.length ? h("div", { class: "age-alerts" }, h("span", { text: "Check first:" }), ...problems.map((p) =>
       h("button", { type: "button", class: "link", onclick: () => showCard(p.el) }, `${p.name}, ${p.text}`))) : null,
-    h("table", { class: "age-table" }, h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Days waiting" }), ...AGE_STEPS.map((s) => h("th", { scope: "col", text: s })))),
-      h("tbody", {}, ...rows.map(line))),
-    h("p", { class: "age-foot", text: "Each row is drawn to its own scale. Reports are not added together. Select a name to see its figures." }));
+    h("div", { class: "age-box" }, h("table", { class: "age-table" }, h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Report" }),
+        ...AGE_BANDS.map((b, i) => h("th", { scope: "col", class: `num${i === 3 ? " old" : ""}`, text: i === 3 ? "Above 90 days" : `${b} days` })))),
+      h("tbody", {}, ...rows.map(line)))),
+    h("p", { class: "age-foot", text: "Amounts in PKR unless a unit is shown. Reports are not added together." }));
 }
 
 function reportSummaries() {

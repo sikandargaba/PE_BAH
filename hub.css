@@ -18,7 +18,7 @@ input, textarea { caret-color: var(--blue-500); }
 .topbar :is(.icon-btn, .profile-btn) { box-shadow: none; }
 .topbar .profile-btn .who small { color: var(--shell-soft); }
 .topbar :is(.icon-btn, .profile-btn):hover { background: var(--shell-2); border-color: var(--shell-line); }
-.topbar :focus-visible, .sidebar :focus-visible, .age-lead :focus-visible { outline-color: #7ccbf2; }
+.topbar :focus-visible, .sidebar :focus-visible { outline-color: #7ccbf2; }
 .topbar .icon-btn .dot { border-color: var(--shell); }
 .env-pill { background: transparent; color: var(--shell-soft); border-color: var(--shell-line); letter-spacing: 0; }
 .find-btn { height: 36px; min-width: 210px; padding: 0 8px 0 12px; gap: 8px; background: var(--shell-2); border-color: var(--shell-line); color: var(--shell-soft); box-shadow: none; font-weight: 500; }
@@ -50,41 +50,28 @@ th, .dash-kpi-label, .dash-stage-name, .dash-cmp-row.head, .dash-breakdown thead
 .notice.bad { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-bd); }
 .badge { border-radius: 6px; }
 
-/* ---------------------------------------------------------------- dashboard lead: how long it has waited */
-main:has(.age-lead, .dash-loading) .page-head, .age-lead, .dash-loading { position: relative; color: var(--shell-text); background: var(--shell); box-shadow: 0 0 0 100vmax var(--shell); clip-path: inset(0 -100vmax); }
-main:has(.age-lead, .dash-loading) .page-head { margin-bottom: 0; padding-bottom: var(--s4); clip-path: inset(-100px -100vmax 0); }
-main:has(.age-lead, .dash-loading) .page-head h1 { color: #fff; font-size: var(--fs-lg); }
-main:has(.age-lead, .dash-loading) .page-head .sub { color: var(--shell-soft); margin-top: -10px; }
-main:has(.age-lead, .dash-loading) .welcome { position: relative; margin: -1px 0 0; padding: 0 0 var(--s4); border: 0; border-radius: 0; color: var(--shell-soft); background: var(--shell); box-shadow: 0 0 0 100vmax var(--shell); clip-path: inset(0 -100vmax); }
-main:has(.age-lead, .dash-loading) .welcome :is(h2, .muted) { margin: 0; color: var(--shell-soft); font-weight: 500; }
-.age-lead, .dash-loading { margin-top: -1px; }
-.age-lead { padding: var(--s4) 0 var(--s5); margin-bottom: var(--s8); }
-.age-lead h2 { margin: 0; max-width: 36ch; font-size: 38px; line-height: 1.12; font-weight: 400; letter-spacing: -.02em; text-wrap: balance; color: #dbe6f7; }
-.age-lead h2 strong { font-weight: 650; color: #ff8f7f; white-space: nowrap; }
-.age-alerts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: var(--s3); color: var(--shell-soft); }
-.age-alerts button.link, .age-alerts button.link:hover { color: #ffd28a; padding: 0; font-size: var(--fs); }
-.age-table { table-layout: fixed; margin-top: var(--s5); font-size: var(--fs-sm); }
-.age-table th, .age-table td { position: static; background: none !important; border: 0; color: var(--shell-soft); padding: 0; }
-.age-table thead th { padding: 0 0 6px 2px; font-weight: 500; border-bottom: 1px solid var(--shell-line); }
-.age-table thead th:last-child { color: #ffb3a7; font-weight: 600; }
-.age-table th:first-child { width: 220px; }
-.age-table tbody th { font-weight: 400; vertical-align: bottom; padding: 0 var(--s4) 5px 0; white-space: normal; border-bottom: 1px solid var(--shell-2); }
-.age-table tbody th small { display: block; font-size: var(--fs-xs); color: var(--shell-soft); }
-.age-table button.age-name { display: block; max-width: 100%; padding: 0; color: #fff; font-size: var(--fs-md); font-weight: 600; text-align: left; white-space: normal; text-decoration: none; }
-.age-table button.age-name:hover { color: #9ddcfa; text-decoration: underline; }
-.age-table tbody td { vertical-align: bottom; padding-right: 2px; border-bottom: 1px solid var(--shell-2); }
-.age-table tbody tr:hover :is(th, td) { background: rgba(255, 255, 255, .04) !important; }
-.age-plot { height: 38px; margin-top: 8px; display: flex; align-items: flex-end; }
-.age-block { display: block; width: 100%; border-radius: 3px 3px 0 0; }
-.age-block.a1 { background: var(--age-1); } .age-block.a2 { background: var(--age-2); } .age-block.a3 { background: var(--age-3); } .age-block.a4 { background: var(--age-4); } .age-block.a5 { background: var(--age-5); }
-.age-table tbody tr:last-child :is(th, td) { border-bottom: 1px solid var(--shell-2); }
-.age-fig { display: block; padding: 3px 0 5px 2px; font-variant-numeric: tabular-nums; color: #dbe6f7; }
-.age-table .old .age-fig { font-weight: 700; color: #fff; }
-.age-table .none .age-fig { color: #93a9d3; font-weight: 400; }
-.age-foot { margin: var(--s3) 0 0; color: var(--shell-soft); font-size: var(--fs-sm); }
-.dash-loading { padding: var(--s4) 0 var(--s6); min-height: 420px; }
-.dash-bone { display: block; height: 52px; margin-top: var(--s3); border-radius: 4px; background: var(--shell-2); }
-.dash-bone:first-of-type { width: 46%; margin-bottom: var(--s6); }
+/* ---------------------------------------------------------------- open items by age: compact table (owner 29-Dec-2026: sober) */
+.age-lead { margin-bottom: var(--s8); }
+.age-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px var(--s5); margin-bottom: var(--s3); }
+.age-head h2 { margin: 0; font-size: 18px; font-weight: 650; color: var(--text); }
+.age-head p { margin: 0; color: var(--muted); } .age-head strong { font-weight: 600; color: var(--text); }
+.age-alerts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 var(--s3); color: var(--muted); }
+.age-alerts button.link { color: var(--bad); padding: 0; font-size: var(--fs); }
+.age-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); overflow-x: auto; }
+.age-table th, .age-table td { position: static; padding: 8px 16px; white-space: nowrap; }
+.age-table thead th { background: var(--surface-2); color: var(--muted); font-weight: 600; }
+.age-table tbody th { background: none; border-bottom: 1px solid var(--border); font-size: var(--fs); }
+.age-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.age-table tbody tr:hover :is(th, td) { background: var(--surface-2); }
+.age-table .num { text-align: right; font-variant-numeric: tabular-nums; width: 13%; }
+.age-table td.num { color: var(--text-2); } .age-table td.none { color: var(--faint); }
+.age-table td.old:not(.none) { color: var(--bad); font-weight: 600; }
+.age-table button.age-name { padding: 0; color: var(--text); font-size: var(--fs); font-weight: 600; text-decoration: none; }
+.age-table button.age-name:hover { color: var(--brand); text-decoration: underline; }
+.age-table tbody th small { margin-left: 8px; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
+.age-foot { margin: var(--s2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.dash-loading { min-height: 300px; }
+.dash-bone { display: block; height: 36px; margin-top: var(--s2); border-radius: 4px; background: var(--track); opacity: .6; }
 
 /* ---------------------------------------------------------------- dashboard sections: on the page, under a rule; no box in a box */
 .dash-grid { gap: 44px var(--s8); }
@@ -146,17 +133,17 @@ main:has(.age-lead, .dash-loading) .welcome :is(h2, .muted) { margin: 0; color: 
   .find-btn { width: 44px; height: 44px; padding: 0; justify-content: center; background: transparent; border-color: transparent; } .find-btn span { display: none; }
   .topbar .icon-btn, .topbar .profile-btn { min-width: 44px; height: 44px; }
   .env-pill { display: none; }
-  .age-lead h2 { font-size: 28px; max-width: none; }
+  .age-box { overflow: hidden; }
   .age-table, .age-table thead, .age-table tbody { display: block; }
-  .age-table tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .age-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.2fr); padding: 0 12px; }
+  .age-table thead tr { background: var(--surface-2); border-bottom: 1px solid var(--border); }
+  .age-table tbody tr + tr { border-top: 1px solid var(--border); }
   .age-table thead th:first-child { display: none; }
-  .age-table tbody th:first-child { grid-column: 1 / -1; width: auto; display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); padding: var(--s3) 0 0; border: 0; }
-  .age-table td[colspan="2"] { grid-column: span 2; } .age-table td[colspan="3"] { grid-column: span 3; } .age-table td[colspan="4"] { grid-column: span 4; }
-  .age-table tbody tr:last-child th { border: 0; }
-  .age-table tbody th small { flex: none; }
-  .age-table button.age-name { min-height: 44px; }
-  .age-plot { margin-top: 0; }
-  .age-fig { font-size: 11px; overflow-wrap: anywhere; }
+  .age-table :is(tbody, thead) :is(th, td) { padding: 8px 0; border: 0; width: auto; font-size: 12px; white-space: normal; }
+  .age-table .num { width: auto; }
+  .age-table tbody th { grid-column: 1 / -1; padding: 0 !important; }
+  .age-table tbody td { padding: 0 0 10px !important; }
+  .age-table button.age-name { min-height: 44px; white-space: normal; text-align: left; }
   .age-alerts { flex-direction: column; align-items: flex-start; gap: 0; }
   .age-alerts button.link { min-height: 44px; white-space: normal; text-align: left; }
   .dash-src button.link { min-height: 44px; }
