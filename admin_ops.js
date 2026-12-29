@@ -746,7 +746,7 @@ async function editPackTask(id, copyOf = null) {
     name: inp(t.name, { maxlength: "120", required: true, placeholder: "e.g. Export Sales Working" }),
     mode: sel(t.execution_mode, [["scheduled_and_manual", "Scheduled and manual"], ["manual_only", "Manual Run Now only"], ["scheduled_only", "Scheduled only"]]),
     status: sel(t.status, [["active", "Active"], ["inactive", "Inactive"], ...(t.status === "paused" ? [["paused", "Paused"]] : [])]),
-    freq: sel(sc && sc.status !== "inactive" ? sc.frequency : (id || copyOf ? "" : "monthly"), [["", "No schedule (manual only)"], ["monthly", "Monthly"]]),
+    freq: sel(sc && sc.status !== "inactive" ? sc.frequency : (id || copyOf ? "" : "monthly"), [["", "No schedule (manual only)"], ["weekdays", "Monday to Friday"], ["monthly", "Monthly"]]),
     mday: inp(sc && sc.month_day ? sc.month_day : 1, { type: "number", min: "1", max: "28" }),
     time: inp(sc ? sc.run_time.slice(0, 5) : "00:05", { type: "time" }),
     eon: chk(em.enabled), esub: inp(em.subject, { maxlength: "200", class: "wide" }),
@@ -797,7 +797,7 @@ async function editPackTask(id, copyOf = null) {
   const addBtn = h("button", { type: "button", class: "secondary", text: "Add SAP report", onclick: () => { if (rows.length < (totals ? 6 : 5)) { addRow({ key: "", label: "", tcode: "", date_field: "", export: { menu_path: ["List", "Export", "Spreadsheet"] } }); draw(); } } });
 
   const mdayField = field("Day of month", f.mday), timeField = field("Time (Asia/Karachi)", f.time);
-  const syncSched = () => { mdayField.hidden = timeField.hidden = !f.freq.value; };
+  const syncSched = () => { timeField.hidden = !f.freq.value; mdayField.hidden = f.freq.value !== "monthly"; };
   f.freq.addEventListener("change", syncSched); syncSched();
 
   let assignBoxes = [];
@@ -886,8 +886,8 @@ async function editPackTask(id, copyOf = null) {
                       notify_success: f.nsucc.checked, notify_failure: f.nfail.checked, delivery_format: stockSales ? em.delivery_format || "both" : "attachment", format_version: 2 };
       await upsert("task_configs", { task_id: tid, config, email }, "task_id");
       if (f.freq.value) {
-        await upsert("schedules", { task_id: tid, frequency: "monthly", run_time: f.time.value || "00:05", status: "active",
-          weekday: null, anchor_date: null, month_day: Number(f.mday.value) || 1, last_day_of_month: false }, "task_id");
+        await upsert("schedules", { task_id: tid, frequency: f.freq.value, run_time: f.time.value || "00:05", status: "active",
+          weekday: null, anchor_date: null, month_day: f.freq.value === "monthly" ? Number(f.mday.value) || 1 : null, last_day_of_month: false }, "task_id");
       } else if (sc) {
         await api(`/schedules?task_id=eq.${tid}`, { method: "PATCH", body: JSON.stringify({ status: "inactive" }) });
       }
