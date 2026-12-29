@@ -908,7 +908,7 @@ async function editPackTask(id, copyOf = null) {
     h("section", { class: "card form-card" }, h("h2", { text: "1. Report details" }),
       h("div", { class: "grid-2" }, field("Report title", f.title, "Shown in e-mails ({report_name})."), field("Task name", f.name),
         field("Execution mode", f.mode), field("Status", f.status)),
-      h("p", { class: "hint", text: cfg.date_rule === "current_month" ? (stockSales ? "Reporting period: stock at the end of the previous month, the completed months, and the current month up to the day of the run." : "Reporting period: the current month up to the day of the run.")
+      h("p", { class: "hint", text: cfg.date_rule === "current_month" ? (stockSales ? "Reporting period: stock on the day of the run, the completed months, and the current month up to the day of the run." : "Reporting period: the current month up to the day of the run.")
         : "Reporting period: the previous completed calendar month (a run on 1 November uses 1-31 October)." })),
     h("section", { class: "card form-card" }, h("h2", { text: "2. SAP reports (in this order)" }), box, stockSales ? h("div", {}, h("div", { class: "grid-2" }, field("Low cover below (months)", coverLow), field("High cover above (months)", coverHigh)),
         field("Combined products (optional)", combined, "Materials shown as one row, one product per line. A material named here is included even if it is not in the SAP product list.")) : h("div", { class: "actions" }, addBtn),
