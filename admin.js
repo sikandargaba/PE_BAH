@@ -330,7 +330,7 @@ function fttsPrfCard(rep, sm) {
           h("th", { class: "num", text: "PRs with PO" }), h("th", { class: "num", text: "Total" }))),
         h("tbody", {}, ...sm.categories.map((c) => line(c.label, c))),
         h("tfoot", {}, line("Total", t, "th"))))));
-  for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+  for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
   return card;
 }
 
@@ -358,7 +358,7 @@ function premierCard(rep, sm) {
   const card = h("section", { class: "dash-card dash-wide" },
     h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
     h("div", { class: "prem-kpis" }, ...rows.map((r) => premierRow(r, pos(r.group)))));
-  for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+  for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
   for (const x of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${x.title}: ${x.error}` }));
   return card;
 }
@@ -373,7 +373,7 @@ function reportCard(rep) {
   if (po) {
     const card = h("section", { class: "dash-card dash-wide" },
       h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)), poStatusBlock(po));
-    for (const c of (po.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+    for (const c of (po.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
     return card;
   }
   // category counts (migration 5400, Clearing Agent Remarks): one KPI tile per category, number of POs each
@@ -391,7 +391,7 @@ function reportCard(rep) {
       // owner 15-Dec-2026: each card shows the PO count and, when the summary has an amount column, its PKR total
       h("div", { class: "dash-kpis dash-kpis-4" }, ...cat.cards.map((c) => { const t = kpiTile(c.label, num(c.count), cat.unit, c.count ? "" : "zero");
         if (typeof c.amount === "number") t.append(h("div", { class: "dash-kpi-amt", text: pkr(c.amount) })); return t; })));
-    for (const s of [cat, ...bal]) for (const c of (s.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+    for (const s of [cat, ...bal]) for (const c of (s.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
     for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
     return card;
   }
@@ -413,7 +413,7 @@ function reportCard(rep) {
     // owner 04-Dec-2026: Material Loan shows the bar chart (left) and the ageing table (right) side by side; layout only
     if (/material loan/i.test(rep.name || "") && ages.length) card.append(h("div", { class: "dash-row" }, ...blocks));
     else card.append(...blocks);
-    for (const c of [tbl, ...ages].flatMap((s) => (s.checks || []).filter((x) => !x.ok))) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+    for (const c of [tbl, ...ages].flatMap((s) => (s.checks || []).filter((x) => !x.ok))) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
     for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
     return card;
   }
@@ -443,7 +443,7 @@ function reportCard(rep) {
         : barList(sm)));
   }
   for (const sm of (rep.summaries || []).filter((s) => s.error)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
-  for (const sm of sums) for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `Check failed: ${c.detail}` }));
+  for (const sm of sums) for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
   return card;
 }
 
@@ -487,7 +487,7 @@ function shipmentSection(sec) {
     tiles,
     ok.length ? h("div", { class: "dash-block" }, h("div", { class: "dash-block-title", text: "Ageing comparison (shipments · value where available)" }), grid) : null,
     h("div", { class: "dash-foot", text: "Stages are not added together - one shipment can be pending in more than one stage. Shipments are counted once per stage; report lines are the Excel rows." }));
-  for (const st of ok) for (const c of (st.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice", text: `${st.label} - check failed: ${c.detail}` }));
+  for (const st of ok) for (const c of (st.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `${st.label} - check failed: ${c.detail}` }));
   return card;
 }
 
@@ -521,7 +521,7 @@ function materialSection(sec) {
       h("tbody", {}, ...cats.map(row)),
       h("tfoot", {}, h("tr", {}, h("th", { text: "Total" }), h("th", { class: "num", text: num(total) }))))));
     for (const ch of [...(sec.checks || []), ...(st.checks || [])].filter((x) => !x.ok)) {
-      card.append(h("div", { class: "notice", text: `Check failed: ${ch.detail}` }));
+      card.append(h("div", { class: "notice bad", text: `Check failed: ${ch.detail}` }));
     }
     return card;
   }
@@ -558,13 +558,94 @@ function materialSection(sec) {
   card.append(h("div", { class: "dash-foot", text: "Counted by distinct Material No.: a material with several component lines counts once per report, and a material listed by more than one report counts once in Consolidated. Category = first two digits of the Material No.; other prefixes are shown as Other."
     + (apart.length ? ` ${apart.join(", ")}: shown for information, not included in Consolidated.` : "") }));
   for (const ch of [...(sec.checks || []), ...stages.flatMap((st) => st.checks || [])].filter((x) => !x.ok)) {
-    card.append(h("div", { class: "notice", text: `Check failed: ${ch.detail}` }));
+    card.append(h("div", { class: "notice bad", text: `Check failed: ${ch.detail}` }));
   }
   return card;
 }
 
+// "How long it has waited" (design 29-Dec-2026): every report with an ageing summary on ONE age scale, fresh on the left,
+// oldest on the right. Display only: the figures are the ones of the cards below. Reports are never added together, and each
+// row is drawn to its own scale (block area = amount / largest amount per step of that row); every amount is also written out.
+const AGE_STEPS = ["0–15", "16–30", "31–60", "61–90", "Above 90"];
+function ageSpan(bucket) {                                           // -> [first step, number of steps] or null
+  const t = String(bucket).replace(/\s/g, "");
+  if (/^(above90|>90|90\+|over90)/i.test(t)) return [4, 1];
+  const m = /^(\d+)[–-](\d+)/.exec(t);
+  return m ? { "0-15": [0, 1], "16-30": [1, 1], "0-30": [0, 2], "31-60": [2, 1], "61-90": [3, 1] }[`${m[1]}-${m[2]}`] || null : null;
+}
+function ageRows(items) {
+  const out = [];
+  const add = (name, unit, list, el) => {
+    const cells = list.map((x) => ({ ...x, span: ageSpan(x.bucket) }));
+    const dated = cells.filter((c) => c.span);
+    if (!dated.some((c) => c.count || c.value)) return;
+    const money = dated.some((c) => c.value !== null && c.value !== undefined);
+    const amount = (c) => (money ? c.value : c.count) || 0;
+    out.push({ name, unit, el, money, amount, cells: dated.sort((a, b) => a.span[0] - b.span[0]), old: dated.filter((c) => c.span[0] === 4).reduce((a, c) => a + amount(c), 0),
+      apart: cells.filter((c) => !c.span && (c.count || c.value)).length });
+  };
+  for (const { src, el } of items) {
+    if (!src) continue;
+    if (src.stages) { for (const st of src.stages) if (!st.error && st.ageing) add(st.label, "shipments", st.ageing.map((a) => ({ bucket: a.bucket, count: a.shipments, value: a.value })), el); continue; }
+    for (const sm of (src.summaries || []).filter((s) => !s.error && !s.kind && s.rows && s.measures && /ageing|aging/i.test(`${s.group_label} ${s.title}`))) {
+      const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum");
+      const unit = ci >= 0 ? sm.measures[ci].label.replace(/^No\. of /i, "").toLowerCase() : "items";
+      add(src.name, unit, sm.rows.map((r) => ({ bucket: r.group, count: ci >= 0 ? r.values[ci] : null, value: si >= 0 ? r.values[si] || 0 : null })), el);
+    }
+  }
+  return out.sort((a, b) => b.money - a.money || b.old - a.old);
+}
+const showCard = (el) => {
+  el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  el.tabIndex = -1; el.focus({ preventScroll: true });
+};
+// what a person should look at first: failed checks and reports without figures (each names its card)
+function dashProblems(items) {
+  const out = [];
+  for (const { src, el, name } of items) {
+    if (!src) continue;
+    const parts = src.stages ? [src, ...src.stages] : [src, ...(src.summaries || [])];
+    const checks = parts.flatMap((p) => (p.checks || []).filter((c) => !c.ok)).length;
+    if (checks) out.push({ el, name, text: checks === 1 ? "a check failed" : `${checks} checks failed` });
+    else if (parts.some((p) => p.error)) out.push({ el, name, text: "figures missing" });
+  }
+  return out;
+}
+function ageLead(items) {
+  const rows = ageRows(items);
+  if (!rows.length) return null;
+  const top = rows.find((r) => r.money && r.old > 0) || rows.find((r) => r.old > 0);
+  const amt = (r, v) => (r.money ? (v < 0 ? `(${pkr(-v)})` : pkr(v)) : `${num(v)} ${r.unit}`);
+  const title = top ? h("h2", {}, h("strong", { text: amt(top, top.old) }), ` in ${top.name} ${top.money || top.old === 1 ? "has" : "have"} waited more than 90 days`)
+    : h("h2", { text: "Nothing has waited more than 90 days" });
+  const problems = dashProblems(items);
+  const line = (r) => {
+    const big = Math.max(1, ...r.cells.map((c) => Math.max(0, r.amount(c)) / c.span[1]));
+    const cells = [];
+    let at = 0;
+    const gap = (n) => { if (n > 0) cells.push(h("td", { colspan: n, class: "age-gap" })); };
+    for (const c of r.cells) {
+      gap(c.span[0] - at); at = c.span[0] + c.span[1];
+      const v = r.amount(c), block = h("span", { class: `age-block a${c.span[0] + c.span[1]}`, "aria-hidden": "true" });
+      block.style.height = `${v > 0 ? Math.max(4, Math.round(v / c.span[1] / big * 100)) : 0}%`;
+      cells.push(h("td", { colspan: c.span[1], class: `${c.span[0] === 4 ? "old" : ""}${v ? "" : " none"}`,
+        title: `${r.name}, ${c.bucket} days: ${amt(r, v)}${r.money && c.count !== null && c.count !== undefined ? `, ${num(c.count)} ${r.unit}` : ""}` },
+        h("div", { class: "age-plot" }, block), h("span", { class: "age-fig", text: v ? (r.money ? pkrPlain(v) : num(v)) : "0" })));
+    }
+    gap(5 - at);
+    return h("tr", {}, h("th", { scope: "row" }, h("button", { type: "button", class: "link age-name", title: `Show ${r.name}`, onclick: () => showCard(r.el) }, r.name),
+      h("small", { text: `${r.money ? "PKR" : r.unit}${r.apart ? ", some without an age" : ""}` })), ...cells);
+  };
+  return h("section", { class: "age-lead", "aria-label": "How long open items have waited" }, title,
+    problems.length ? h("div", { class: "age-alerts" }, h("span", { text: "Check first:" }), ...problems.map((p) =>
+      h("button", { type: "button", class: "link", onclick: () => showCard(p.el) }, `${p.name}, ${p.text}`))) : null,
+    h("table", { class: "age-table" }, h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Days waiting" }), ...AGE_STEPS.map((s) => h("th", { scope: "col", text: s })))),
+      h("tbody", {}, ...rows.map(line))),
+    h("p", { class: "age-foot", text: "Each row is drawn to its own scale. Reports are not added together. Select a name to see its figures." }));
+}
+
 function reportSummaries() {
-  const box = h("div", { class: "dash" }, h("div", { class: "dash-loading", text: "Loading the latest figures…" }));
+  const box = h("div", { class: "dash" }, h("div", { class: "dash-loading", role: "status" }, "Loading the latest figures…", ...[1, 2, 3, 4].map(() => h("span", { class: "dash-bone" }))));
   (async () => {
     try {
       // Expense Review Cockpit summary (18-Dec-2026): admins + cockpit assignees only; null for everyone else
@@ -577,16 +658,16 @@ function reportSummaries() {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error("The dashboard figures are not available.");
       const items = [...(j.sections || []).map((s) => s.kind === "material_categories"
-                        ? { rank: dashRank((s.stages || []).length === 1 ? s.stages[0].task_id : "materials"), name: s.title, el: materialSection(s) }
-                        : { rank: dashRank("section"), name: s.title, el: shipmentSection(s) }),
-                     ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.companion ? `${rep.task_id}:second` : rep.task_id), name: rep.name, el: reportCard(rep),
+                        ? { rank: dashRank((s.stages || []).length === 1 ? s.stages[0].task_id : "materials"), name: s.title, src: s, el: materialSection(s) }
+                        : { rank: dashRank("section"), name: s.title, src: s, el: shipmentSection(s) }),
+                     ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.companion ? `${rep.task_id}:second` : rep.task_id), name: rep.name, src: rep, el: reportCard(rep),
                        trio: DASH_TRIO.has(rep.task_id) })),
                      ...[await erCard].filter(Boolean).map((el) => ({ rank: dashRank("expense_review"), name: "Expense Review Cockpit", el }))]
         .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
       // the asset cards share one full-width row, but only when all three are shown to this user (22-Dec-2026)
       const trio = items.filter((x) => x.trio), cards = items.map((x) => x.el);
       if (trio.length === 3) cards.splice(items.indexOf(trio[0]), 3, h("div", { class: "dash-wide dash-trio" }, ...trio.map((x) => x.el)));
-      box.replaceChildren(...(cards.length ? [h("div", { class: "dash-grid" }, ...cards)] : []));
+      box.replaceChildren(...[ageLead(items), cards.length ? h("div", { class: "dash-grid" }, ...cards) : null].filter(Boolean));
       resumeUpdates(box);
     } catch (x) { box.replaceChildren(h("div", { class: "notice", text: x.message })); }
   })();

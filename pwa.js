@@ -38,7 +38,7 @@ window.BAH_PWA = (() => {
   let hooks = null, page = null, sub = false, edited = false, popping = false, skipPop = false, watcher = null;
   const push = () => history.pushState({ tab: page, sub }, "");
   const openDialog = () => [...document.querySelectorAll(".overlay, dialog[open]")].pop() || null;
-  const markEdited = (e) => { if (!e.target.closest(".pwa-bar")) edited = true; };
+  const markEdited = (e) => { if (!e.target.closest(".pwa-bar, .finder")) edited = true; };
   document.addEventListener("input", markEdited, true);
   document.addEventListener("change", markEdited, true);
 

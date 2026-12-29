@@ -27,7 +27,7 @@ function h(tag, attrs = {}, ...kids) {
 const rowsText = (e) => (e.status === "succeeded" && e.row_count === 0 ? "no records found" : `${e.row_count} rows`);
 const fmt = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Karachi", dateStyle: "medium", timeStyle: "short" }) : "—");
 // Same badge colours as the local BAH portal (core.js BADGES).
-const BADGES = { active: "ok", succeeded: "ok", passed: "ok", online: "ok", paused: "warn", waiting_retry: "warn",
+const BADGES = { on: "ok", active: "ok", succeeded: "ok", passed: "ok", online: "ok", paused: "warn", waiting_retry: "warn",
   passed_with_warnings: "warn", pending: "info", claimed: "info", failed: "bad", inactive: "", revoked: "bad",
   cancelled: "", offline: "", queued: "info", sending: "info", sent: "ok", invalid: "bad", lease_expired: "bad",
   retrying: "warn", waiting: "info", "report running": "info", verified: "ok", "not verified": "warn",
@@ -46,7 +46,7 @@ const BRAND = (small) => h("div", { class: "brand" }, h("img", { src: "pharmevo-
 const ROLE_LABEL = () => (me && me.is_admin ? "Administrator" : "Employee");
 // One sign-in page for everyone: nothing about any person or role is shown before sign-in.
 function authPanel(title, form, ...extra) {
-  app.replaceChildren(h("div", { class: "auth" }, h("div", { class: "panel" }, BRAND(""), h("h1", { text: title }), form, ...extra)));
+  app.replaceChildren(h("div", { class: "auth" }, h("div", { class: "auth-side" }, h("p", { text: "Your SAP reports, run on time and ready to read." })), h("div", { class: "panel" }, BRAND(""), h("h1", { text: title }), form, ...extra)));
 }
 
 // ------------------------------------------------------------------ session (tab-scoped storage)
@@ -295,6 +295,17 @@ const ICONS = {
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20"/>',
+  pill: '<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>',
+  tag: '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4Z"/><path d="M7.5 7.5h.01"/>',
+  price: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
+  cluster: '<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m10.5 7.6-4 7.8"/><path d="m13.5 7.6 4 7.8"/>',
+  exchange: '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  bars: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
+  boxes: '<path d="M3 13h8v8H3z"/><path d="M13 13h8v8h-8z"/><path d="M8 3h8v8H8z"/>',
+  ship: '<path d="M3 14h18l-2.5 6h-13Z"/><path d="M6 14V8h12v6"/><path d="M12 8V3"/>',
   menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
   install: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
@@ -319,7 +330,7 @@ const ICONS = {
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
 };
 const NAV_ICON = { sap_credentials: "key", profile: "user", admin_invitations: "invite", admin_credentials: "key", admin_vms: "server",
-  admin_system: "clock", admin_audit: "shield", expense_review: "review", export_performance: "dashboard", inventory_sales: "layers", sm_customers: "users", sm_vendors: "truck", sm_mapping: "layers", sm_rates: "activity", sm_plan: "dashboard", sm_export: "activity", sm_access: "shield", admin_access: "users", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
+  admin_system: "clock", admin_audit: "shield", expense_review: "review", export_performance: "bars", inventory_sales: "boxes", sm_customers: "users", sm_vendors: "truck", sm_mapping: "globe", sm_materials: "pill", sm_categories: "tag", sm_product_mrp: "price", sm_clusters: "cluster", sm_rates: "exchange", sm_plan: "target", sm_export: "ship", sm_access: "shield", admin_access: "users", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
   admin_people: "users", runner: "runner", admin_runs: "history", runs: "history", reports: "reports", notifications: "mail", email_subscriptions: "calendar",
   admin_releases: "releases", admin_runner_mgmt: "runner", admin_settings: "settings" };
 // Trusted Types (CSP require-trusted-types-for 'script'): the ONLY markup this portal ever parses is one of the
@@ -354,6 +365,42 @@ function themeButton() {
 }
 let themeShown = null;                                              // redraws the button of the page on screen
 window.addEventListener("bah-theme", () => { if (themeShown) themeShown(); });
+
+// "Go to" (Ctrl+K): every page of this user's menu by name. Only what the menu already holds, so access is unchanged.
+let navScroll = 0;                                                  // the menu keeps its place when a page opens
+function openFinder() {
+  if (document.querySelector("dialog.finder")) return;
+  const back = document.activeElement;
+  let section = "", on = 0, hits = [];
+  const pages = buildNav().flatMap((n) => { if (typeof n === "string") { section = n; return []; } return [{ key: n[0], label: n[1], section: SECTION_LABEL(section), text: `${n[1]} ${section} ${n[2] || ""}`.toLowerCase() }]; });
+  const input = h("input", { type: "search", placeholder: "Go to a page", "aria-label": "Go to a page", role: "combobox", "aria-expanded": "true", "aria-controls": "finder-list", "aria-autocomplete": "list", autocomplete: "off" });
+  const list = h("ul", { id: "finder-list", role: "listbox", "aria-label": "Pages" });
+  const box = h("dialog", { class: "finder", "aria-label": "Go to a page" }, input, list);
+  const open = (p) => { box.close(); tab = p.key; render(); };
+  const mark = () => { [...list.children].forEach((li, i) => { if (li.role === "option") li.setAttribute("aria-selected", String(i === on)); });
+    if (hits.length) { input.setAttribute("aria-activedescendant", `finder-${on}`); list.children[on].scrollIntoView({ block: "nearest" }); } else input.removeAttribute("aria-activedescendant"); };
+  const show = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    hits = pages.filter((p) => words.every((w) => p.text.includes(w)))
+      .sort((a, b) => words.length ? words.every((w) => b.label.toLowerCase().includes(w)) - words.every((w) => a.label.toLowerCase().includes(w)) : 0);
+    on = 0;
+    list.replaceChildren(...(hits.length ? hits.map((p, i) => h("li", { id: `finder-${i}`, role: "option", onclick: () => open(p) }, icon(NAV_ICON[p.key] || "dashboard"), h("span", { text: p.label }), h("small", { text: p.section })))
+      : [h("li", { class: "none", text: "No page has that name. Try another word." })]));
+    mark();
+  };
+  input.addEventListener("input", show);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (hits.length) { on = (on + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; mark(); } }
+    else if (e.key === "Enter" && hits[on]) { e.preventDefault(); open(hits[on]); }
+  });
+  box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
+  box.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); box.close(); } });   // a search field would only clear itself
+  box.addEventListener("close", () => { box.remove(); if (back && back.isConnected) back.focus(); });
+  document.body.append(box); show(); box.showModal(); input.focus();
+}
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k" && me && document.querySelector(".shell") && !document.querySelector(".overlay")) { e.preventDefault(); openFinder(); }
+});
 
 function layout(nav) {
   const signOut = async () => {
@@ -398,10 +445,12 @@ function layout(nav) {
     onclick: () => navToggle.setAttribute("aria-expanded", String(shell.classList.toggle("nav-open"))) }, icon("menu"));
   const closeNav = () => { shell.classList.remove("nav-open"); navToggle.setAttribute("aria-expanded", "false"); };
   shell.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNav(); });
+  const finder = h("button", { type: "button", class: "find-btn", title: "Go to a page (Ctrl+K)", "aria-label": "Go to a page", "aria-keyshortcuts": "Control+K", onclick: openFinder },
+    icon("search"), h("span", { text: "Go to a page" }), h("kbd", { text: "Ctrl K" }));
   const header = h("header", { class: "topbar" }, navToggle,
     h("div", { class: "crumbs" }, section ? h("span", { text: SECTION_LABEL(section) }) : null, section ? h("span", { class: "sep", text: "/" }) : null,
       h("strong", { text: current ? current[1] : "" })),
-    h("div", { class: "spacer" }),
+    h("div", { class: "spacer" }), finder,
     h("span", { class: "env-pill", title: "Cloud PharmEvo Hub portal" }, icon("cloud"), h("span", { text: "Cloud" })),
     pwa ? h("button", { type: "button", class: "icon-btn app-refresh", title: "Refresh this page", "aria-label": "Refresh this page", onclick: () => pwa.refresh() }, icon("refresh")) : null,
     themeButton(), bell, h("div", { class: "profile" }, profileBtn, menu));
@@ -433,7 +482,12 @@ async function render() {
   const items = nav.filter((n) => typeof n !== "string");
   if (!items.some(([k]) => k === tab)) tab = items[0][0];
   const [, title, sub] = items.find(([k]) => k === tab);
+  const before = document.querySelector(".sb-nav");
+  if (before) navScroll = before.scrollTop;
   app.replaceChildren(layout(nav));
+  const menuNow = document.querySelector(".sb-nav"), here = menuNow.querySelector(".active");
+  menuNow.scrollTop = navScroll;
+  if (here) { const a = here.getBoundingClientRect(), b = menuNow.getBoundingClientRect(); if (a.top < b.top || a.bottom > b.bottom) menuNow.scrollTop += a.top - b.top - b.height / 2; }
   const body = h("div", {}, pageHead(title, sub), h("div", { class: "empty", text: "Loading…" }));
   mainArea().append(body);
   if (pwa) pwa.pageShown(tab, body);
@@ -509,7 +563,7 @@ function periodText(rule, customFrom, customTo, now) {
 // A report with no date parameters: the explicit "Not applicable" rule, or neither a date rule nor any date field configured.
 const noDates = (c) => !!c && (c.date_rule === "none" || (!c.date_rule && !(c.date_fields || []).length));
 // Same type badges as the local BAH. Live SAP tasks are executed by the LOCAL BAH on their schedule; the cloud never runs them.
-const TARGETS = { synthetic: ["Synthetic", "info"], fixture: ["Fixture", "warn"], live_sap: ["LIVE SAP", "bad"], web: ["Web", "info"] };
+const TARGETS = { synthetic: ["Synthetic", "info"], fixture: ["Fixture", "warn"], live_sap: ["LIVE SAP", "info"], web: ["Web", "info"] };
 const targetBadge = (t) => h("span", { class: `badge ${(TARGETS[t] || ["", ""])[1]}`, text: (TARGETS[t] || [t])[0] });
 
 // Next scheduled run (same rules as the database scheduler, Asia/Karachi = UTC+5, no DST). Live SAP is never scheduled.
@@ -600,7 +654,7 @@ async function employeeDashboard() {
   const lastError = (o) => { const e = (o.executions || []).sort((a, b) => b.attempt_no - a.attempt_no)[0];
     return e && e.error_class ? `${e.error_class}${e.error_detail ? " - " + e.error_detail : ""}` : o.failure_detail || "—"; };
   return [
-    h("div", { class: "card" }, h("h2", { text: `Welcome, ${me.full_name}` }), h("div", { class: "muted", text: me.email || "" })),
+    h("div", { class: "card welcome" }, h("h2", { text: `Welcome, ${me.full_name}` }), h("div", { class: "muted", text: me.email || "" })),
     // dashboard KPIs of the reports this user is assigned to or has View-Only access to (the database decides; none -> nothing shown)
     reportSummaries(),
     failures.length ? h("div", { class: "card" }, h("h2", { text: "Recent failures" }),
@@ -1013,7 +1067,7 @@ if (pwa) pwa.init({ openModule, keepModuleLink, signedIn: () => Boolean(session 
   // Never run inside a frame (clickjacking of sign-in / SAP password pages). Netlify also sends frame-ancestors 'none';
   // this covers hosts that cannot send headers (GitHub Pages).
   if (window.top !== window.self) {
-    app.replaceChildren(h("div", { class: "auth" }, h("div", { class: "panel" }, h("h1", { text: "PharmEvo Hub must be opened directly" }),
+    app.replaceChildren(h("div", { class: "auth" }, h("div", { class: "auth-side" }, h("p", { text: "Your SAP reports, run on time and ready to read." })), h("div", { class: "panel" }, h("h1", { text: "PharmEvo Hub must be opened directly" }),
       h("p", { text: "For your security this page does not work inside another site. Open the PharmEvo Hub portal in its own browser tab." }))));
     return;
   }
