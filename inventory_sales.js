@@ -15,7 +15,7 @@ async function isWorkbook(fileId) {
   const f = await fetch(j.url);
   if (!f.ok) throw new Error("The report file could not be read. Please try again.");
   const rows = (await erReadFirstSheet(f)).map((x) => x.cells);
-  if (!rows.length || rows[0][0] !== "Products" || isMonthsAt(rows[0]) < 6 || rows[rows.length - 1][0] !== "Total") throw new Error("The report file does not have the expected layout.");
+  if (!rows.length || rows[0][0] !== "Products" || isMonthsAt(rows[0]) < 4 || rows[rows.length - 1][0] !== "Total") throw new Error("The report file does not have the expected layout.");
   return rows;
 }
 

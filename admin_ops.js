@@ -708,7 +708,7 @@ async function adminMonthEnd() {
     content: table([["Report", (t) => h("div", {}, h("strong", { text: ((t.task_configs || {}).config || {}).report_name || repName(t) }),
                                          h("div", { class: "muted", text: `Task: ${t.name}` }))],
               ["SAP reports", (t) => packSourceText((t.task_configs || {}).config)],
-              ["Period", () => "Previous calendar month"],
+              ["Period", (t) => ((t.task_configs || {}).config || {}).date_rule === "current_month" ? "Current month to date" : "Previous calendar month"],
               ["Schedule", (t) => schedText(first(t)).replace(/ Asia\/Karachi/g, "")],
               ["Assigned", (t) => (t.assignments || []).filter((a) => a.status === "active").map((a) => name(a.employee_id)).join(", ") || "—"],
               ["Recipients", (t) => { const e = (t.task_configs || {}).email || {}; return e.enabled ? (e.to || []).join(", ") || "—" : "e-mail off"; }],
@@ -746,7 +746,7 @@ async function editPackTask(id, copyOf = null) {
     name: inp(t.name, { maxlength: "120", required: true, placeholder: "e.g. Export Sales Working" }),
     mode: sel(t.execution_mode, [["scheduled_and_manual", "Scheduled and manual"], ["manual_only", "Manual Run Now only"], ["scheduled_only", "Scheduled only"]]),
     status: sel(t.status, [["active", "Active"], ["inactive", "Inactive"], ...(t.status === "paused" ? [["paused", "Paused"]] : [])]),
-    freq: sel(sc && sc.status !== "inactive" ? sc.frequency : (id || copyOf ? "" : "monthly"), [["", "No schedule (manual only)"], ["weekdays", "Monday to Friday"], ["monthly", "Monthly"]]),
+    freq: sel(sc && sc.status !== "inactive" ? sc.frequency : (id || copyOf ? "" : "monthly"), [["", "No schedule (manual only)"], ["daily", "Daily"], ["weekdays", "Monday to Friday"], ["monthly", "Monthly"]]),
     mday: inp(sc && sc.month_day ? sc.month_day : 1, { type: "number", min: "1", max: "28" }),
     time: inp(sc ? sc.run_time.slice(0, 5) : "00:05", { type: "time" }),
     eon: chk(em.enabled), esub: inp(em.subject, { maxlength: "200", class: "wide" }),
@@ -908,7 +908,8 @@ async function editPackTask(id, copyOf = null) {
     h("section", { class: "card form-card" }, h("h2", { text: "1. Report details" }),
       h("div", { class: "grid-2" }, field("Report title", f.title, "Shown in e-mails ({report_name})."), field("Task name", f.name),
         field("Execution mode", f.mode), field("Status", f.status)),
-      h("p", { class: "hint", text: "Reporting period: the previous completed calendar month (a run on 1 November uses 1-31 October)." })),
+      h("p", { class: "hint", text: cfg.date_rule === "current_month" ? (stockSales ? "Reporting period: stock at the end of the previous month, the completed months, and the current month up to the day of the run." : "Reporting period: the current month up to the day of the run.")
+        : "Reporting period: the previous completed calendar month (a run on 1 November uses 1-31 October)." })),
     h("section", { class: "card form-card" }, h("h2", { text: "2. SAP reports (in this order)" }), box, stockSales ? h("div", {}, h("div", { class: "grid-2" }, field("Low cover below (months)", coverLow), field("High cover above (months)", coverHigh)),
         field("Combined products (optional)", combined, "Materials shown as one row, one product per line. A material named here is included even if it is not in the SAP product list.")) : h("div", { class: "actions" }, addBtn),
       h("p", { class: "hint", text: stockSales ? "The product list is entered in the stock and the sales report. If any report fails, nothing is published or e-mailed." : "Each report: variant, optional radio button, the period in its date field, Execute (F8), then SAP's own Excel export. " +
