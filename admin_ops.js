@@ -794,7 +794,7 @@ async function editPackTask(id, copyOf = null) {
   const draw = () => { rows.forEach((x) => x.draw()); box.replaceChildren(...rows.map((x) => x.card)); };
   packSources(cfg).forEach(addRow);
   draw();
-  const addBtn = h("button", { type: "button", class: "secondary", text: "Add SAP report", onclick: () => { if (rows.length < 5) { addRow({ key: "", label: "", tcode: "", date_field: "", export: { menu_path: ["List", "Export", "Spreadsheet"] } }); draw(); } } });
+  const addBtn = h("button", { type: "button", class: "secondary", text: "Add SAP report", onclick: () => { if (rows.length < (totals ? 6 : 5)) { addRow({ key: "", label: "", tcode: "", date_field: "", export: { menu_path: ["List", "Export", "Spreadsheet"] } }); draw(); } } });
 
   const mdayField = field("Day of month", f.mday), timeField = field("Time (Asia/Karachi)", f.time);
   const syncSched = () => { mdayField.hidden = timeField.hidden = !f.freq.value; };

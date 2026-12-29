@@ -339,18 +339,21 @@ function fttsPrfCard(rep, sm) {
 // Pending Orders, Payment for the Month), month to date; never added together (the values differ in kind)
 const PREMIER_ORDER = ["Premier Sales To-date", "Premier Pending DCs", "Premier Pending Orders", "Premier Payment for the Month",
   "Receivable from Premier"];
-const PREMIER_LOOK = [["sales", "teal"], ["truck", "amber"], ["cart", "blue"], ["wallet", "green"], ["receivable", "violet"]];   // icon, accent (same order)
+const PREMIER_LOOK = [["sales", "teal"], ["truck", "amber"], ["cart", "blue"], ["wallet", "green"], ["receivable", "violet"], ["receivable", "violet"]];   // icon, accent (same order)
+// owner 29-Dec-2026 (runner 1.20.0): "Receivable from Premier - Nov 2026" = the balance at the end of the previous month
+const premierPrev = (g) => (/^Receivable from Premier - (.+)$/.exec(g) || [])[1];
 // owner 22-Dec-2026: one full-width card per value in a single column, plain comma-separated figures (no "PKR")
 function premierRow(r, i) {
   const [glyph, tone] = PREMIER_LOOK[i] || ["activity", "teal"], v = r.values[0];
+  const prev = premierPrev(r.group);
   return h("div", { class: `prem-kpi ${tone}${v ? "" : " zero"}` },
     h("span", { class: "prem-icon" }, icon(glyph)),
-    h("div", { class: "prem-name" }, h("div", { class: "prem-label", text: r.group.replace(/^Premier /, "") }),
-      r.group === "Receivable from Premier" ? null : h("div", { class: "prem-sub", text: "Month to date" })),
+    h("div", { class: "prem-name" }, h("div", { class: "prem-label", text: prev ? "Receivable from Premier" : r.group.replace(/^Premier /, "") }),
+      r.group === "Receivable from Premier" ? null : h("div", { class: "prem-sub", text: prev ? `Previous month (${prev})` : "Month to date" })),
     h("div", { class: "prem-value", text: PKR.format(Math.round(v) || 0) }));
 }
 function premierCard(rep, sm) {
-  const pos = (g) => { const i = PREMIER_ORDER.indexOf(g); return i < 0 ? 99 : i; };
+  const pos = (g) => { if (premierPrev(g)) return PREMIER_ORDER.length; const i = PREMIER_ORDER.indexOf(g); return i < 0 ? 99 : i; };
   const rows = [...sm.rows].sort((a, b) => pos(a.group) - pos(b.group));
   const card = h("section", { class: "dash-card dash-wide" },
     h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
