@@ -37,13 +37,14 @@ const DASH_ORDER = ["766b5bb4-cb8c-4092-ad7b-543bfcbfa0f5",   // Bank Advices or
                     "65f389ee-495b-4f34-9691-a99daa5725e5",   // LC Margin Held
                     "section",                                  // Foreign Vendor Shipment Monitoring
                     "388ed79b-4d0a-4371-8cc4-b117f698fe1d",   // Resigned Employees' Assets
-                    "388ed79b-4d0a-4371-8cc4-b117f698fe1d:second",  // Employees with Multiple Assets (second report of that run, 22-Dec-2026)
+                    "388ed79b-4d0a-4371-8cc4-b117f698fe1d:second",  // Employees with Multiple Assets (second report of that run, until its own task)
+                    "4e7a1c52-9b36-4d08-8f21-6a5d3c90be17:second",  // Employees with Multiple Assets, its own task (29-Dec-2026)
                     "b5b9febc-31d2-4f9b-b160-70d4081e1d02",   // Resigned Employees' Assets Without Serial No (09-Dec-2026)
                     "c16ced2c-b891-40d7-9ebc-4f3ca57b9ad1",   // Clearing Agent - Advance vs. Invoice
                     "6c7c9952-5e73-4d6d-b746-678beef613ea",   // Materials without G/L Account (MARA): half width, right of Clearing Agent (10-Dec-2026)
                     "23680fb5-2a0f-4f4b-a5b8-fb00b073a1a0",   // Pending Knock-off - Imported Foreign Vendors
                     "materials"];                               // BOM & Master Data Differences (ZMMBR, 09-Dec-2026)
-const DASH_TRIO = new Set(["388ed79b-4d0a-4371-8cc4-b117f698fe1d", "b5b9febc-31d2-4f9b-b160-70d4081e1d02"]);   // the asset cards
+const DASH_TRIO = new Set(["388ed79b-4d0a-4371-8cc4-b117f698fe1d", "4e7a1c52-9b36-4d08-8f21-6a5d3c90be17", "b5b9febc-31d2-4f9b-b160-70d4081e1d02"]);   // the asset cards
 const dashRank = (id) => { const i = DASH_ORDER.indexOf(id); return i < 0 ? 99 : i; };
 const srcStamp = (s) => s && s.generated_at ? new Date(s.generated_at).toLocaleString("en-GB",
   { timeZone: "Asia/Karachi", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
