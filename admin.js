@@ -447,14 +447,16 @@ function maintenanceCard(reports) {
   const parts = MAINT_KINDS.map(([kind, label]) => ({ label, rep: reports.find((r) => maintKind(r) === kind) })).filter((p) => p.rep)
     .map((p) => { const sm = (p.rep.summaries || [])[0]; return { ...p, sm: sm && !sm.error ? sm : null, error: p.rep.error || (sm ? sm.error : "no figures") }; });
   const ok = parts.filter((p) => p.sm);
+  // owner 31-Dec-2026: TECO shows its Total only (the split by type stays in Details)
+  const shown = (p, list) => maintKind(p.rep) === "teco" ? list.slice(-1) : list;
   const months = [...new Set(ok.flatMap((p) => p.sm.rows.map((r) => r.group)))].sort((a, b) => maintMonth(a).key - maintMonth(b).key);
   const cells = (values, tag) => values.map((v, i) => h(tag, { class: `num${i === 0 ? " first" : ""}${i === values.length - 1 ? " sum" : ""}${v ? "" : " none"}`, text: v ? num(v) : "—" }));
-  const line = (label, pick, tag) => h("tr", {}, h(tag === "th" ? "th" : "td", { text: label }), ...ok.flatMap((p) => cells(pick(p), tag)));
+  const line = (label, pick, tag) => h("tr", {}, h(tag === "th" ? "th" : "td", { text: label }), ...ok.flatMap((p) => cells(shown(p, pick(p)), tag)));
   const card = h("section", { class: "dash-card" }, h("div", { class: "dash-card-head" }, h("h3", { text: "Maintenance Orders" })),
     h("div", { class: "maint-src" }, ...parts.map((p) => h("section", {}, h("h3", { text: p.label }), sourceLine(p.rep.task_id, p.rep.source)))),
     ok.length ? h("div", { class: "dash-table maint-table" }, h("table", {},
-      h("thead", {}, h("tr", {}, h("th", { rowspan: "2", text: "Month" }), ...ok.map((p) => h("th", { class: "grp first", colspan: String(p.sm.measures.length), text: p.label }))),
-        h("tr", {}, ...ok.flatMap((p) => p.sm.measures.map((m, i) => h("th", { class: `num${i === 0 ? " first" : ""}`, text: m.label }))))),
+      h("thead", {}, h("tr", {}, h("th", { rowspan: "2", text: "Month" }), ...ok.map((p) => h("th", { class: "grp first", colspan: String(shown(p, p.sm.measures).length), text: p.label }))),
+        h("tr", {}, ...ok.flatMap((p) => shown(p, p.sm.measures).map((m, i) => h("th", { class: `num${i === 0 ? " first" : ""}`, text: m.label }))))),
       h("tbody", {}, ...(months.length ? months.map((g) => line(maintMonth(g).text, (p) => (p.sm.rows.find((r) => r.group === g) || { values: p.sm.total.map(() => 0) }).values, "td"))
         : [h("tr", {}, h("td", { colspan: "9", text: "No pending maintenance orders." }))])),
       h("tfoot", {}, line("Total", (p) => p.sm.total, "th")))) : null);
