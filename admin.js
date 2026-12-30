@@ -34,6 +34,7 @@ const num = (v) => NUM.format(v || 0);
 const hasData = (values) => values.some((v) => v !== null && v !== undefined && v !== 0);
 // display order (task ids; anything else follows alphabetically)
 const DASH_ORDER = ["766b5bb4-cb8c-4092-ad7b-543bfcbfa0f5",   // Bank Advices or Retirement Pending
+                    "5da1e7cc-90e4-40e8-ab32-e21cf068d508",   // Down Payment to foreign Vendors (31-Dec-2026)
                     "65f389ee-495b-4f34-9691-a99daa5725e5",   // LC Margin Held
                     "section",                                  // Foreign Vendor Shipment Monitoring
                     "388ed79b-4d0a-4371-8cc4-b117f698fe1d",   // Resigned Employees' Assets
@@ -195,7 +196,7 @@ async function openReportDetails(taskId, s, title) {
   const tabs = h("div", { class: "rd-tabs" });
   const search = h("input", { type: "search", class: "rd-search", placeholder: "Search all columns…", "aria-label": "Search the report" });
   const count = h("div", { class: "rd-count muted" });
-  const wrap = h("div", { class: `rd-table${/bank advices/i.test(title) ? " rd-wrap" : ""}` });   // owner 30-Dec-2026: headings wrap, more columns fit
+  const wrap = h("div", { class: `rd-table${/bank advices|down payment to foreign/i.test(title) ? " rd-wrap" : ""}` });   // owner 30-Dec-2026: headings wrap, more columns fit
   const more = h("div", { class: "rd-more" });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { q = search.value.trim().toLowerCase(); shown = RD_PAGE; draw(); }, 150); });
   function draw() {
@@ -392,11 +393,11 @@ function pivotCard(rep, sm) {
 }
 
 // Payment Terms (owner 30-Dec-2026, Bank Advices): the four rows are always shown; other SAP texts are named, never dropped
-function paymentTermsTable(sm) {
+function paymentTermsTable(sm, countLabel = "No. of Advices") {
   const line = (label, r, tag = "td", sub = null) => h("tr", {}, h(tag, {}, label, sub ? h("small", { class: "dash-terms-sub", text: sub }) : null),
     h(tag, { class: "num", text: r.count ? num(r.count) : "—" }), h(tag, { class: "num", text: r.count ? pkrPlain(r.amount) : "—" }));
   return h("div", { class: "dash-table dash-age-table" }, h("table", {},
-    h("thead", {}, h("tr", {}, h("th", { text: "Payment Terms" }), h("th", { class: "num", text: "No. of Advices" }), h("th", { class: "num", text: "Amount (PKR)" }))),
+    h("thead", {}, h("tr", {}, h("th", { text: "Payment Terms" }), h("th", { class: "num", text: countLabel }), h("th", { class: "num", text: "Amount (PKR)" }))),
     h("tbody", {}, ...sm.rows.map((r) => line(r.group, r, "td", r.group === "Other terms" ? r.terms.join("; ") : null))),
     h("tfoot", {}, line("Total", sm.total, "th"))));
 }
@@ -430,7 +431,7 @@ function panelsCard(rep) {
   const card = h("section", { class: "dash-card dash-wide" }, h("div", { class: "dash-card-head dash-panels-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
     h("div", { class: "dash-panels" }, h("div", { class: `dash-panels-row${terms ? "" : " two"}` },
       bank ? panel(bank.title.replace(/ summary$/i, ""), (terms ? barList : bankTable)(bank), bank.measures.map((m, j) => kpiTile(m.op === "count" ? m.label : /amount/i.test(m.label) ? "Total amount" : `Total ${m.label.replace(/^Total /, "")}`, fmtMeasure(m, bank.total[j])))) : null,
-      terms ? panel(rep.terms_name || "Payment Terms", terms.error ? h("div", { class: "dash-note", text: terms.error }) : paymentTermsTable(terms)) : null,
+      terms ? panel(rep.terms_name || "Payment Terms", terms.error ? h("div", { class: "dash-note", text: terms.error }) : paymentTermsTable(terms, bank?.measures.find((m) => m.op === "count")?.label)) : null,
       age ? panel(age.title.replace(/ summary$/i, ""), ageingBars(age)) : null)));
   for (const sm of rep.summaries.filter((s) => s.error && s !== terms)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
   for (const sm of sums) for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
