@@ -392,22 +392,54 @@ function pivotCard(rep, sm) {
 }
 
 // Payment Terms (owner 30-Dec-2026, Bank Advices): the four rows are always shown; other SAP texts are named, never dropped
-function paymentTermsCard(rep, sm) {
+function paymentTermsTable(sm) {
   const line = (label, r, tag = "td", sub = null) => h("tr", {}, h(tag, {}, label, sub ? h("small", { class: "dash-terms-sub", text: sub }) : null),
     h(tag, { class: "num", text: r.count ? num(r.count) : "—" }), h(tag, { class: "num", text: r.count ? pkrPlain(r.amount) : "—" }));
-  const card = h("section", { class: "dash-card" },
-    h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
-    h("div", { class: "dash-table dash-age-table" }, h("table", {},
-      h("thead", {}, h("tr", {}, h("th", { text: "Payment Terms" }), h("th", { class: "num", text: "No. of Advices" }), h("th", { class: "num", text: "Amount (PKR)" }))),
-      h("tbody", {}, ...sm.rows.map((r) => line(r.group, r, "td", r.group === "Other terms" ? r.terms.join("; ") : null))),
-      h("tfoot", {}, line("Total", sm.total, "th")))));
-  for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
+  return h("div", { class: "dash-table dash-age-table" }, h("table", {},
+    h("thead", {}, h("tr", {}, h("th", { text: "Payment Terms" }), h("th", { class: "num", text: "No. of Advices" }), h("th", { class: "num", text: "Amount (PKR)" }))),
+    h("tbody", {}, ...sm.rows.map((r) => line(r.group, r, "td", r.group === "Other terms" ? r.terms.join("; ") : null))),
+    h("tfoot", {}, line("Total", sm.total, "th"))));
+}
+// Bank Advices (owner's layout, 30-Dec-2026): ONE full-width card, three panels side by side - Bank-wise (with the totals), Payment
+// Terms, Ageing. LC Margin Held (31-Dec-2026) has the same card with two panels: Bank-wise (its table) and Ageing. dashboard-data sends Payment Terms as a report of its own over the same Excel file: withTerms joins the two.
+function withTerms(reports) {
+  const out = [];
+  for (const rep of reports) {
+    const base = out.find((x) => x.task_id === rep.task_id && !x.companion && !x.error && rep.name === `${x.name} – Payment Terms`);
+    if (!base) { out.push({ ...rep }); continue; }
+    base.terms_name = rep.name;
+    base.summaries = [...(base.summaries || []), ...((rep.summaries || []).length ? rep.summaries : [{ title: "Payment Terms", error: rep.error || "no figures" }])];
+  }
+  return out;
+}
+function ageingBars(sm) {
+  const ci = sm.measures.findIndex((m) => m.op === "count"), si = sm.measures.findIndex((m) => m.op === "sum"), k = si >= 0 ? si : ci;
+  const unit = ci >= 0 ? sm.measures[ci].label.replace(/^No\. of /i, "").toLowerCase() : "";
+  const max = Math.max(1, ...sm.rows.map((r) => Math.abs(r.values[k] || 0)));
+  return h("div", { class: "dash-bars dash-agebars" }, ...sm.rows.map((r) => {
+    const fill = h("span", { class: "dash-bar-fill" }), v = Math.abs(r.values[k] || 0);
+    fill.style.width = v ? `${Math.max(3, Math.round(v / max * 100))}%` : "0";
+    return h("div", { class: "dash-bar-row" }, h("div", { class: "dash-agebar-name" }, h("strong", { text: r.group }), ci >= 0 ? h("small", { text: `${num(r.values[ci])} ${unit}` }) : null),
+      h("div", { class: "dash-bar-track" }, fill), h("div", { class: "dash-bar-val", text: fmtMeasure(sm.measures[k], r.values[k]) }));
+  }));
+}
+function panelsCard(rep) {
+  const sums = rep.summaries.filter((s) => !s.error), terms = rep.summaries.find((s) => s.kind === "payment_terms" || (s.error && s.title === "Payment Terms"));
+  const age = sums.find((s) => !s.kind && /ageing|aging/i.test(`${s.group_label} ${s.title}`)), bank = sums.find((s) => !s.kind && s !== age);
+  const panel = (title, body, extra = []) => h("div", { class: "dash-panel" }, h("div", { class: "dash-panel-head" }, h("h4", { text: title }), ...extra), h("div", { class: "dash-panel-body" }, body));
+  const card = h("section", { class: "dash-card dash-wide" }, h("div", { class: "dash-card-head dash-panels-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
+    h("div", { class: "dash-panels" }, h("div", { class: `dash-panels-row${terms ? "" : " two"}` },
+      bank ? panel(bank.title.replace(/ summary$/i, ""), (terms ? barList : bankTable)(bank), bank.measures.map((m, j) => kpiTile(m.op === "count" ? m.label : /amount/i.test(m.label) ? "Total amount" : `Total ${m.label.replace(/^Total /, "")}`, fmtMeasure(m, bank.total[j])))) : null,
+      terms ? panel(rep.terms_name || "Payment Terms", terms.error ? h("div", { class: "dash-note", text: terms.error }) : paymentTermsTable(terms)) : null,
+      age ? panel(age.title.replace(/ summary$/i, ""), ageingBars(age)) : null)));
+  for (const sm of rep.summaries.filter((s) => s.error && s !== terms)) card.append(h("div", { class: "dash-note", text: `${sm.title}: ${sm.error}` }));
+  for (const sm of sums) for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
   return card;
 }
 
 function reportCard(rep) {
-  const terms = (rep.summaries || []).find((s) => !s.error && s.kind === "payment_terms");
-  if (terms) return paymentTermsCard(rep, terms);
+  if (rep.terms_name || (rep.summaries || []).some((s) => !s.error && s.kind === "payment_terms")) return panelsCard(rep);
+  if (/lc margin/i.test(rep.name || "") && !rep.error && (rep.summaries || []).filter((s) => !s.error && !s.kind).length === 2) return panelsCard(rep);
   const piv = (rep.summaries || []).find((s) => !s.error && s.kind === "pivot_table");
   if (piv) return pivotCard(rep, piv);
   const prem = /premier sales/i.test(rep.name || "") && (rep.summaries || []).find((s) => !s.error && !s.kind
@@ -695,7 +727,7 @@ function reportSummaries() {
       const items = [...(j.sections || []).map((s) => s.kind === "material_categories"
                         ? { rank: dashRank((s.stages || []).length === 1 ? s.stages[0].task_id : "materials"), name: s.title, src: s, el: materialSection(s) }
                         : { rank: dashRank("section"), name: s.title, src: s, el: shipmentSection(s) }),
-                     ...(j.reports || []).map((rep) => ({ rank: dashRank(rep.companion ? `${rep.task_id}:second` : rep.task_id), name: rep.name, src: rep, el: reportCard(rep),
+                     ...withTerms(j.reports || []).map((rep) => ({ rank: dashRank(rep.companion ? `${rep.task_id}:second` : rep.task_id), name: rep.name, src: rep, el: reportCard(rep),
                        trio: DASH_TRIO.has(rep.task_id) })),
                      ...[await erCard].filter(Boolean).map((el) => ({ rank: dashRank("expense_review"), name: "Expense Review Cockpit", el }))]
         .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
