@@ -90,7 +90,7 @@ async function expenseReviewCockpit() {
   }
   for (const [key, label] of tabs) bar.append(h("button", { type: "button", class: "secondary tab", role: "tab", "data-key": key, onclick: () => show(key) }, label));
   await show(tabs.some((t) => t[0] === erTab) ? erTab : "review");
-  return [bar, panel];
+  return [bar, panel, (ctx.task_id && await reportNoteCard(ctx.task_id)) || ""];
 }
 
 // ------------------------------------------------------------------ tab 1: Expense Review

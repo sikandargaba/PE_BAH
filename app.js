@@ -618,16 +618,49 @@ async function webHistory(id) {
   };
 }
 
+// "How this report works" (migration 16000): source, logic, conditions and exclusions of one task, for everyone who may see
+// the task; administrators edit it here. The task's own exclusion rules are read live. Never blocks the page: null on error.
+const NOTE_PARTS = [["source", "Source"], ["logic", "Logic"], ["conditions", "Conditions"], ["exclusions", "Exclusions"]];
+async function reportNoteCard(taskId) {
+  const n = await api("/rpc/report_note", { method: "POST", body: JSON.stringify({ p_task: taskId }) }).catch(() => null);
+  if (!n || (!n.source && !n.can_edit)) return null;
+  const card = h("section", { class: "card report-note" });
+  const rules = (n.rules || []).map((r) => h("div", { class: "muted", text: `Exclusion list now: ${r.field} - ${r.count > 10
+    ? `${Number(r.count).toLocaleString("en-US")} values` : (r.first || []).join(", ")}` }));
+  const show = () => card.replaceChildren(h("h2", { text: "How this report works" }),
+    n.source ? h("dl", { class: "dl" }, NOTE_PARTS.filter(([k]) => n[k] || (k === "exclusions" && rules.length)).flatMap(([k, label]) => [h("dt", { text: label }),
+      h("dd", {}, String(n[k] || "").split("\n").filter(Boolean).map((line) => h("div", { text: line })), k === "exclusions" ? rules : null)]))
+      : h("p", { class: "hint", text: "No note has been written for this report yet." }),
+    n.can_edit ? h("div", { class: "actions" }, h("button", { class: "small secondary", text: n.source ? "Edit note" : "Write note", onclick: edit })) : "");
+  const edit = () => {
+    const box = Object.fromEntries(NOTE_PARTS.map(([k]) => { const b = h("textarea", { rows: "4", maxlength: "1500", required: k === "source" || k === "logic" });
+      b.value = n[k] || ""; return [k, b]; }));
+    const err = h("div", { class: "err" }), save = h("button", { class: "primary", text: "Save note" });
+    card.replaceChildren(h("h2", { text: "How this report works" }), h("form", { onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = ""; save.disabled = true;
+      const v = Object.fromEntries(NOTE_PARTS.map(([k]) => [k, box[k].value.trim()]));
+      try {
+        await api("/rpc/save_report_note", { method: "POST", body: JSON.stringify({ p_task: taskId, p_source: v.source, p_logic: v.logic, p_conditions: v.conditions, p_exclusions: v.exclusions }) });
+        Object.assign(n, v); show();
+      } catch (x) { err.textContent = x.message; save.disabled = false; }
+    } }, h("p", { class: "hint", text: "Information only: changing the note does not change how the report runs." }),
+      h("div", { class: "grid-1" }, NOTE_PARTS.map(([k, label]) => field(label, box[k]))), err,
+      h("div", { class: "actions" }, save, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: show }))));
+  };
+  show();
+  return card;
+}
+
 async function taskDetail(t) {
   const runs = await api(`/occurrences?select=id,kind,status,due_at,attempts,max_attempts,completed_at,failure_detail,executions(attempt_no,status,started_at,finished_at,row_count,column_count,validation_status,error_class,error_detail,engine),report_files(id,file_name,status)&task_id=eq.${t.id}&order=due_at.desc&limit=50`);
-  const web = t.report_kind === "web_monitor" ? await webHistory(t.id) : null;
+  const [web, note] = await Promise.all([t.report_kind === "web_monitor" ? webHistory(t.id) : null, reportNoteCard(t.id)]);
   const back = h("button", { class: "secondary", text: "Back", onclick: () => render() });
   const body = h("div", {}, pageHead(t.name, t.description || "", back),
     h("div", { class: "card" }, h("dl", { class: "dl" },
       h("dt", { text: "Status" }), h("dd", {}, badge(t.status)), h("dt", { text: "Type" }), h("dd", {}, targetBadge(t.execution_target)),
       h("dt", { text: "Execution mode" }), h("dd", { text: t.execution_mode.replaceAll("_", " ") }),
       h("dt", { text: "Schedule" }), h("dd", { text: schedText(firstSched(t)) }),
-      h("dt", { text: "Next run" }), h("dd", { text: nextRun(t) }))),
+      h("dt", { text: "Next run" }), h("dd", { text: nextRun(t) }))), note || "",
     h("div", { class: "card" }, h("h2", { text: "Execution history" }),
     ...table([["Due", (o) => fmt(o.due_at)], ["Type", (o) => o.kind], ["Status", (o) => h("div", {}, badge(o.status), o.failure_detail ? h("div", { class: "muted", text: o.failure_detail }) : null)],
               ["Attempts", (o) => (o.executions || []).sort((a, b) => a.attempt_no - b.attempt_no).map((e) =>

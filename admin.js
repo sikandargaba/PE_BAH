@@ -747,7 +747,7 @@ async function adminTasks() {
          v.length ? h("div", { class: "muted", title: v.map((x) => name(x.employee_id)).join(", "), text: `${v.length} view-only` }) : null); }],
     ["", (t) => h("div", { class: "actions" },
        h("button", { class: "small", text: "Edit", onclick: () => editReport(t) }),
-       t.report_kind === "export_sales" ? h("button", { class: "small secondary", text: "History", onclick: () => taskDetail(t) }) : null,
+       h("button", { class: "small secondary", text: "Details", title: "How the report works, and its run history", onclick: () => taskDetail(t) }),
        t.report_kind === "dynamic" && t.status === "active" && ((((t.task_configs || {}).config || {}).remarks || {}).enabled === true)
          ? remarksButton(t, () => { tab = "admin_tasks"; render(); }) : null,
        t.report_kind === "expense_review"           // the cockpit runs from its own page (Execute Report), never Run Now
@@ -755,7 +755,6 @@ async function adminTasks() {
                          onclick: () => { tab = "expense_review"; render(); } })
          : h("button", { class: "small", text: "Run Now", disabled: t.status !== "active" || t.execution_mode === "scheduled_only",
                          onclick: () => runNow(t) }),
-       t.report_kind === "web_monitor" ? h("button", { class: "small secondary", text: "History", onclick: () => taskDetail(t) }) : null,
        t.report_kind === "web_monitor" ? h("button", { class: "small secondary", text: "Send test", disabled: t.status !== "active",
          title: "Runs the task now and sends the e-mail only to you, marked [TEST]; nothing is recorded as sent", onclick: () => sendWebTest(t) }) : null,
        t.report_kind === "expense_review" || t.report_kind === "web_monitor" ? null
@@ -783,7 +782,7 @@ async function sendWebTest(t) {
   if (!confirm(`Send a test of "${t.name}"?\n\nThe e-mail goes only to you, marked [TEST]. Nothing is recorded as sent.`)) return;
   try {
     await api("/rpc/admin_web_test", { method: "POST", body: JSON.stringify({ p_task: t.id, p_request_key: uid() }) });
-    alert("Test queued. The e-mail reaches you in a few minutes; see History.");
+    alert("Test queued. The e-mail reaches you in a few minutes; see Details.");
     taskDetail(t);
   } catch (x) { alert(`Test refused: ${x.message}`); }
 }
@@ -1464,7 +1463,7 @@ async function runNow(t, excelOnly = false) {
     if (!confirm(`Run "${t.name}" now?\n\nNew items are e-mailed to the task's recipients. Items already sent are not sent again.`)) return;
     try {
       await api("/rpc/admin_run_now", { method: "POST", body: JSON.stringify({ p_task: t.id, p_request_key: uid(), p_confirm_live: false }) });
-      alert("Queued. It starts within a few minutes; see History.");
+      alert("Queued. It starts within a few minutes; see Details.");
       taskDetail(t);
     } catch (x) { alert(`Run Now refused: ${x.message}`); }
     return;
