@@ -437,6 +437,32 @@ function panelsCard(rep) {
   return card;
 }
 
+// Maintenance Orders (owner 31-Dec-2026): the two ZPM_WOS reports (Pending for Confirmation, Pending for TECO) as ONE table per
+// month, right of the smaller Premier card. The figures are the ones of each report's latest Excel; each keeps its own source line.
+const MAINT_KINDS = [["confirmation", "Pending for Confirmation"], ["teco", "Pending for TECO"]];
+const maintKind = (rep) => (/^maintenance order pending for (confirmation|teco)$/i.exec(rep.name || "") || [])[1]?.toLowerCase();
+const maintMonth = (g) => { const m = /^([a-z]{3})-(\d{2})$/i.exec(g), i = m ? ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m[1].toLowerCase()) : -1;
+  return i < 0 ? { key: 1e6, text: g } : { key: Number(m[2]) * 12 + i, text: `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()}-${m[2]}` }; };
+function maintenanceCard(reports) {
+  const parts = MAINT_KINDS.map(([kind, label]) => ({ label, rep: reports.find((r) => maintKind(r) === kind) })).filter((p) => p.rep)
+    .map((p) => { const sm = (p.rep.summaries || [])[0]; return { ...p, sm: sm && !sm.error ? sm : null, error: p.rep.error || (sm ? sm.error : "no figures") }; });
+  const ok = parts.filter((p) => p.sm);
+  const months = [...new Set(ok.flatMap((p) => p.sm.rows.map((r) => r.group)))].sort((a, b) => maintMonth(a).key - maintMonth(b).key);
+  const cells = (values, tag) => values.map((v, i) => h(tag, { class: `num${i === 0 ? " first" : ""}${i === values.length - 1 ? " sum" : ""}${v ? "" : " none"}`, text: v ? num(v) : "—" }));
+  const line = (label, pick, tag) => h("tr", {}, h(tag === "th" ? "th" : "td", { text: label }), ...ok.flatMap((p) => cells(pick(p), tag)));
+  const card = h("section", { class: "dash-card" }, h("div", { class: "dash-card-head" }, h("h3", { text: "Maintenance Orders" })),
+    h("div", { class: "maint-src" }, ...parts.map((p) => h("section", {}, h("h3", { text: p.label }), sourceLine(p.rep.task_id, p.rep.source)))),
+    ok.length ? h("div", { class: "dash-table maint-table" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", { rowspan: "2", text: "Month" }), ...ok.map((p) => h("th", { class: "grp first", colspan: String(p.sm.measures.length), text: p.label }))),
+        h("tr", {}, ...ok.flatMap((p) => p.sm.measures.map((m, i) => h("th", { class: `num${i === 0 ? " first" : ""}`, text: m.label }))))),
+      h("tbody", {}, ...(months.length ? months.map((g) => line(maintMonth(g).text, (p) => (p.sm.rows.find((r) => r.group === g) || { values: p.sm.total.map(() => 0) }).values, "td"))
+        : [h("tr", {}, h("td", { colspan: "9", text: "No pending maintenance orders." }))])),
+      h("tfoot", {}, line("Total", (p) => p.sm.total, "th")))) : null);
+  for (const p of parts.filter((x) => !x.sm)) card.append(h("div", { class: "dash-note", text: `${p.label}: ${p.error}` }));
+  for (const p of ok) for (const c of (p.sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
+  return card;
+}
+
 function reportCard(rep) {
   if (rep.terms_name || (rep.summaries || []).some((s) => !s.error && s.kind === "payment_terms")) return panelsCard(rep);
   if (/lc margin/i.test(rep.name || "") && !rep.error && (rep.summaries || []).filter((s) => !s.error && !s.kind).length === 2) return panelsCard(rep);
@@ -724,16 +750,27 @@ function reportSummaries() {
       if (r.status === 404) { const er = await erCard; box.replaceChildren(...(er ? [h("div", { class: "dash-grid" }, er)] : [])); return; }
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error("The dashboard figures are not available.");
+      const maint = (j.reports || []).filter(maintKind);
       const items = [...(j.sections || []).map((s) => s.kind === "material_categories"
                         ? { rank: dashRank((s.stages || []).length === 1 ? s.stages[0].task_id : "materials"), name: s.title, src: s, el: materialSection(s) }
                         : { rank: dashRank("section"), name: s.title, src: s, el: shipmentSection(s) }),
-                     ...withTerms(j.reports || []).map((rep) => ({ rank: dashRank(rep.companion ? `${rep.task_id}:second` : rep.task_id), name: rep.name, src: rep, el: reportCard(rep),
+                     ...(maint.length ? [{ rank: dashRank(), name: "Maintenance Orders", el: maintenanceCard(maint), maint: true,
+                       src: { summaries: maint.flatMap((r) => (r.summaries || []).length ? r.summaries : [{ error: r.error || "no figures" }]) } }] : []),
+                     ...withTerms((j.reports || []).filter((r) => !maintKind(r))).map((rep) => ({ rank: dashRank(rep.companion ? `${rep.task_id}:second` : rep.task_id), name: rep.name, src: rep, el: reportCard(rep),
                        trio: DASH_TRIO.has(rep.task_id) })),
                      ...[await erCard].filter(Boolean).map((el) => ({ rank: dashRank("expense_review"), name: "Expense Review Cockpit", el }))]
         .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
       // the asset cards share one full-width row, but only when all three are shown to this user (22-Dec-2026)
       const trio = items.filter((x) => x.trio), cards = items.map((x) => x.el);
       if (trio.length === 3) cards.splice(items.indexOf(trio[0]), 3, h("div", { class: "dash-wide dash-trio" }, ...trio.map((x) => x.el)));
+      // owner 31-Dec-2026: Maintenance Orders right of a smaller Premier card; without Premier it is a card of its own
+      const prem = items.find((x) => /^premier sales/i.test(x.name || "")), mo = items.find((x) => x.maint);
+      if (mo && !prem) mo.el.classList.add("dash-wide");
+      if (prem && mo) {
+        cards.splice(cards.indexOf(mo.el), 1);
+        prem.el.classList.remove("dash-wide");
+        cards.splice(cards.indexOf(prem.el), 1, h("div", { class: "dash-wide dash-duo" }, prem.el, mo.el));
+      }
       box.replaceChildren(...[ageLead(items), cards.length ? h("div", { class: "dash-grid" }, ...cards) : null].filter(Boolean));
       resumeUpdates(box);
     } catch (x) { box.replaceChildren(h("div", { class: "notice", text: x.message })); }

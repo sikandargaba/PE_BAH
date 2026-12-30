@@ -183,3 +183,22 @@ th, .dash-kpi-label, .dash-stage-name, .dash-cmp-row.head, .dash-breakdown thead
 }
 @media (max-width: 420px) { .topbar { gap: 0; } .topbar { padding: 0 8px; } .topbar .profile-btn svg { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------------------------------------------------------------- Premier (smaller) + Maintenance Orders in one row (31-Dec-2026) */
+.dash-duo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3.4fr); gap: var(--s6); align-items: start; }
+@media (max-width: 1180px) { .dash-duo { grid-template-columns: minmax(0, 1fr); gap: 44px; } }
+.dash-duo .prem-kpi { gap: 10px; padding: 6px 10px; }
+.dash-duo .prem-icon { width: 24px; height: 24px; } .dash-duo .prem-icon svg.i { width: 14px; height: 14px; }
+.dash-duo .prem-label { font-size: var(--fs); } .dash-duo .prem-sub { font-size: var(--fs-xs); }
+.dash-duo .prem-value { font-size: 15px; }
+.maint-src { display: flex; flex-wrap: wrap; gap: 6px var(--s6); margin-bottom: var(--s3); }
+.maint-src > section { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.maint-src h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.maint-table { max-width: 820px; max-height: none; overflow-x: auto; }
+.maint-table table { width: 100%; }
+.maint-table :is(th, td) { position: static; padding: 5px 7px; white-space: nowrap; font-size: var(--fs-sm); }
+.maint-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.maint-table th.grp { text-align: center; color: var(--text); }
+.maint-table .first { border-left: 1px solid var(--border-strong); }
+.maint-table .sum { font-weight: 650; color: var(--text); }
+.maint-table .none { color: var(--faint); font-weight: 400; }
