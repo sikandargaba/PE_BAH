@@ -773,11 +773,56 @@ async function exclusionRulesSection(id) {
   };
 }
 
+// Report rules (migration 16100): a report that counts per person - its people and their SAP users, who is shown, the document
+// types counted for one person only and the vendor left out. Read and saved by bah.report_rules_for_edit / bah.save_report_rules
+// (administrators and the task's assignees). Returns {el, save(taskId, always)}; el is empty for every other report.
+async function reportRulesSection(id) {
+  const x = id ? await api("/rpc/report_rules_for_edit", { method: "POST", body: JSON.stringify({ p_task: id }) }) : null;
+  if (!x || !Array.isArray(x.people)) return { el: null, save: async () => {} };
+  const split = (text) => [...new Set(text.split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))];
+  const state = [], list = h("div", { class: "grid-1" }), person = h("select", {});
+  const fillPerson = (keep) => {
+    const names = state.filter((s) => s.shown.checked && s.name.value.trim()).map((s) => s.name.value.trim());
+    person.replaceChildren(h("option", { value: "", text: "— choose a person —" }), ...names.map((n) => h("option", { value: n, text: n })));
+    person.value = names.includes(keep) ? keep : "";
+  };
+  const addPerson = (p = { shown: true }) => {
+    const item = { name: inp(p.name || "", { maxlength: "40", placeholder: "e.g. Hamza", autocomplete: "off" }), shown: chk(p.shown),
+      users: h("textarea", { rows: "3", spellcheck: "false", placeholder: "One SAP user per line" }) };
+    item.users.value = (p.users || []).join("\n");
+    const wrap = h("div", { class: "card" }, h("div", { class: "grid-2" }, field("Name", item.name), field("SAP users", item.users)),
+      h("div", { class: "actions" }, h("label", { class: "toggle" }, item.shown, " Show this column"),
+        h("button", { type: "button", class: "small secondary", text: "Remove person", onclick: () => { state.splice(state.indexOf(item), 1); wrap.remove(); fillPerson(person.value); } })));
+    let was = item.name.value.trim();
+    item.name.addEventListener("input", () => { const now = item.name.value.trim(), mine = was && person.value === was; was = now; fillPerson(mine ? now : person.value); });
+    item.shown.addEventListener("change", () => fillPerson(person.value));
+    state.push(item); list.append(wrap);
+  };
+  x.people.forEach(addPerson);
+  fillPerson(x.only_person || "");
+  const types = inp((x.only_types || []).join(", "), { maxlength: "120", placeholder: "e.g. RE", autocomplete: "off" });
+  const vendor = x.vendor_editable ? inp(x.vendor || "", { maxlength: "10", inputmode: "numeric", placeholder: "e.g. 1000000021", autocomplete: "off" }) : null;
+  const collect = () => ({ people: state.map((s) => ({ name: s.name.value.trim(), users: split(s.users.value), shown: s.shown.checked }))
+      .filter((p) => p.name || p.users.length), only_types: split(types.value), only_person: person.value, vendor: vendor ? vendor.value.trim() : "" });
+  const before = JSON.stringify(collect());
+  return {
+    el: h("section", { class: "card form-card" }, h("h2", { text: "Report rules" }),
+      h("p", { class: "hint", text: `Each person is one column in the Excel and the e-mail. Untick "Show this column" to leave a person out; if their SAP users have documents again, these appear under "${x.other}", so nothing is lost. Applies to future runs.` }),
+      list, h("button", { type: "button", class: "small", text: "Add person", onclick: () => { if (state.length < 20) addPerson(); } }),
+      h("div", { class: "grid-2" }, field("Document types counted for one person only", types, "These types are left out for everybody else. Leave empty for no such rule."),
+        field("Counted for", person)),
+      vendor ? h("div", { class: "grid-1" }, field("Vendor to leave out", vendor, "Documents of this vendor are left out (SAP table BSEG). Leave empty to count them.")) : null),
+    save: async (tid, always) => { const now = collect(); if (always || JSON.stringify(now) !== before)
+      await api("/rpc/save_report_rules", { method: "POST", body: JSON.stringify({ p_task: tid, p_rules: now }) }); },
+  };
+}
+
 async function editMyTask(id) {
   const t = await api("/rpc/my_task_for_edit", { method: "POST", body: JSON.stringify({ p_task: id }) });
   const em = t.email || {}, sc = t.schedule && t.schedule.status !== "inactive" ? t.schedule : null;
   const excl = await exclusionsSection(t.report_kind === "dynamic" ? id : null);
   const rules = await exclusionRulesSection(t.report_kind === "dynamic" ? id : null);
+  const people = await reportRulesSection(t.report_kind === "dynamic" ? id : null);
   const kind = MY_FREQS[t.report_kind] ? t.report_kind : "standard", pack = kind === "month_end_pack", web = t.report_kind === "web_monitor";
   const ro = (value) => inp(value, { disabled: true, readonly: true });
   const f = {
@@ -833,6 +878,7 @@ async function editMyTask(id) {
         month_day: v === "monthly" && !f.lastday.checked ? Number(f.mday.value) : null, last_day_of_month: v === "monthly" && f.lastday.checked };
       await excl.save(id);
       await rules.save(id);
+      await people.save(id);
       await api("/rpc/employee_save_task", { method: "POST", body: JSON.stringify({ p_task: id, p_name: f.name.value.trim(), p_email: email, p_schedule: schedule }) });
       tab = "tasks"; render();
     } catch (x) { err.textContent = x.message; } finally { save.disabled = false; }
@@ -855,6 +901,7 @@ async function editMyTask(id) {
       h("div", { class: "grid-1" }, field("Failure subject", f.fsub), field("Failure body", f.fbody))),
     excl.el,
     rules.el,
+    people.el,
     err,
     h("div", { class: "sticky-actions" }, h("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => { tab = "tasks"; render(); } }), save));
   mainArea().replaceChildren(form);
