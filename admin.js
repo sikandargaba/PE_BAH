@@ -364,7 +364,25 @@ function premierCard(rep, sm) {
   return card;
 }
 
+// owner 30-Dec-2026, Pending Documents for Trigger (summary kind pivot_table): documents per person only; the document types are
+// in Details. The people are the columns of the latest Excel, so the task's Report rules decide who is shown.
+function pivotCard(rep, sm) {
+  const unit = sm.unit.charAt(0).toUpperCase() + sm.unit.slice(1);
+  const card = h("section", { class: "dash-card" },
+    h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
+    sm.columns.length ? h("div", { class: "dash-breakdown" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", { text: "Person" }), h("th", { class: "num", text: unit }))),
+      h("tbody", {}, ...sm.columns.map((c, i) => h("tr", { class: sm.totals[i] ? "" : "zero" },
+        h("td", {}, h("span", { class: "dash-cat-name", text: c })), h("td", { class: "num dash-n", text: num(sm.totals[i]) })))),
+      h("tfoot", {}, h("tr", {}, h("th", { text: "Total" }), h("th", { class: "num", text: num(sm.total) })))))
+      : h("div", { class: "dash-note", text: `No pending ${sm.unit}.` }));
+  for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
+  return card;
+}
+
 function reportCard(rep) {
+  const piv = (rep.summaries || []).find((s) => !s.error && s.kind === "pivot_table");
+  if (piv) return pivotCard(rep, piv);
   const prem = /premier sales/i.test(rep.name || "") && (rep.summaries || []).find((s) => !s.error && !s.kind
     && /^metric$/i.test(s.group_label || "") && s.measures && s.measures.length === 1 && s.measures[0].op === "sum");
   if (prem) return premierCard(rep, prem);
