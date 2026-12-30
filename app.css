@@ -537,6 +537,9 @@ details.subsection label.field { margin-bottom: var(--s3); }
 .rd-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); }
 .rd-table td { padding: 7px 12px; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
 .rd-table th { padding: 8px 12px; }
+.rd-wrap table { width: auto; }
+.rd-wrap thead th { white-space: normal; vertical-align: bottom; line-height: 1.3; }
+.dash-terms-sub { display: block; color: var(--muted); }
 .rd-table tbody tr:nth-child(even) td { background: var(--surface-2); }
 .rd-table tbody tr:hover td { background: var(--brand-soft); }
 .rd-table th.num, .rd-table td.num { text-align: right; font-variant-numeric: tabular-nums; }

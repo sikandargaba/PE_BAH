@@ -74,9 +74,10 @@ function sourceLine(taskId, s) {
 // "Update now" (owner 28-Dec-2026, migration 14900): the report's assignee and View-Only users refresh the card with their own
 // SAP / FTTS user (an Excel-only run, no e-mail). Before the start: the connections without a passed Test connection are named,
 // otherwise the time the previous load took is shown. dashUpdates = the caller's own reports; nobody else gets the button.
-let dashUpdates = new Map();
+let dashUpdates = new Map(), dashLinks = new Map();   // dashLinks (owner 30-Dec-2026, migration 16400): report -> the report updated with it
 const updateInfo = (taskId) => rpc("dashboard_update_info", taskId ? { p_task: taskId } : {});
-const loadDashUpdates = async () => { try { dashUpdates = new Map((await updateInfo()).map((x) => [x.task_id, x])); } catch { dashUpdates = new Map(); } };
+const loadDashUpdates = async () => { try { dashLinks = new Map(((await rpc("my_linked_reports", {})) || []).map((x) => [x.task_id, x])); } catch { dashLinks = new Map(); }
+  try { dashUpdates = new Map((await updateInfo()).map((x) => [x.task_id, x])); } catch { dashUpdates = new Map(); } };
 const duration = (sec) => sec < 60 ? `${Math.max(1, Math.round(sec))} seconds` : `${Math.round(sec / 60)} minute${Math.round(sec / 60) === 1 ? "" : "s"}`;
 const pktTime = (d) => new Date(d).toLocaleTimeString("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", minute: "2-digit" });
 const updateEstimate = (u) => u.last_seconds ? `about ${duration(u.last_seconds)}` : "";
@@ -106,11 +107,21 @@ async function updateCard(taskId, btn) {
     if (u.used_today >= 5) return stop("Not started: you have already run this report 5 times today. Try again tomorrow.");
     const est = updateEstimate(u);
     if (!confirm(`Update this report now?\n\n${est ? `Tentative time: ${est} (the previous load on ${srcStamp({ generated_at: u.last_at })} took that long).`
-      : "Tentative time: not known yet - this report has no previous load."}${u.ahead ? `\n${u.ahead} other report${u.ahead === 1 ? " is" : "s are"} running or waiting first, so it can take longer.` : ""}` +
+      : "Tentative time: not known yet - this report has no previous load."}${u.ahead ? `\n${u.ahead} other report${u.ahead === 1 ? " is" : "s are"} running or waiting first, so it can take longer.` : ""}${dashLinks.has(taskId) ? `\n${dashLinks.get(taskId).linked_name} is updated too, right after it.` : ""}` +
       "\n\nIt runs with your own SAP / FTTS user. No e-mail is sent.")) { btn.disabled = false; return; }
     const r = await rpc("dashboard_update_now", { p_task: taskId, p_request_key: uid() });
     watchUpdate(taskId, btn, { ...u, running: { occurrence_id: r.occurrence_id, status: "pending", since: new Date().toISOString(), mine: true } });
+    showLinkedUpdate(taskId);
   } catch (x) { stop(`Not started: ${x.message}`); }
+}
+// the linked report was queued by the database with the same click: its card shows it as well
+async function showLinkedUpdate(taskId) {
+  const other = (dashLinks.get(taskId) || {}).linked_id;
+  if (!other) return;
+  try {
+    const u = (await updateInfo(other))[0];
+    if (u && u.running) for (const b of document.querySelectorAll(`button.upd-now[data-task="${other}"]`)) if (!b.disabled) watchUpdate(other, b, u);
+  } catch { /* shown after the next load */ }
 }
 // follows a queued or running update every 5 seconds; the dashboard is loaded again when it has finished
 function watchUpdate(taskId, btn, u) {
@@ -184,7 +195,7 @@ async function openReportDetails(taskId, s, title) {
   const tabs = h("div", { class: "rd-tabs" });
   const search = h("input", { type: "search", class: "rd-search", placeholder: "Search all columns…", "aria-label": "Search the report" });
   const count = h("div", { class: "rd-count muted" });
-  const wrap = h("div", { class: "rd-table" });
+  const wrap = h("div", { class: `rd-table${/bank advices/i.test(title) ? " rd-wrap" : ""}` });   // owner 30-Dec-2026: headings wrap, more columns fit
   const more = h("div", { class: "rd-more" });
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { q = search.value.trim().toLowerCase(); shown = RD_PAGE; draw(); }, 150); });
   function draw() {
@@ -380,7 +391,23 @@ function pivotCard(rep, sm) {
   return card;
 }
 
+// Payment Terms (owner 30-Dec-2026, Bank Advices): the four rows are always shown; other SAP texts are named, never dropped
+function paymentTermsCard(rep, sm) {
+  const line = (label, r, tag = "td", sub = null) => h("tr", {}, h(tag, {}, label, sub ? h("small", { class: "dash-terms-sub", text: sub }) : null),
+    h(tag, { class: "num", text: r.count ? num(r.count) : "—" }), h(tag, { class: "num", text: r.count ? pkrPlain(r.amount) : "—" }));
+  const card = h("section", { class: "dash-card" },
+    h("div", { class: "dash-card-head" }, h("h3", { text: rep.name }), sourceLine(rep.task_id, rep.source)),
+    h("div", { class: "dash-table dash-age-table" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", { text: "Payment Terms" }), h("th", { class: "num", text: "No. of Advices" }), h("th", { class: "num", text: "Amount (PKR)" }))),
+      h("tbody", {}, ...sm.rows.map((r) => line(r.group, r, "td", r.group === "Other terms" ? r.terms.join("; ") : null))),
+      h("tfoot", {}, line("Total", sm.total, "th")))));
+  for (const c of (sm.checks || []).filter((x) => !x.ok)) card.append(h("div", { class: "notice bad", text: `Check failed: ${c.detail}` }));
+  return card;
+}
+
 function reportCard(rep) {
+  const terms = (rep.summaries || []).find((s) => !s.error && s.kind === "payment_terms");
+  if (terms) return paymentTermsCard(rep, terms);
   const piv = (rep.summaries || []).find((s) => !s.error && s.kind === "pivot_table");
   if (piv) return pivotCard(rep, piv);
   const prem = /premier sales/i.test(rep.name || "") && (rep.summaries || []).find((s) => !s.error && !s.kind
