@@ -466,6 +466,33 @@ function maintenanceCard(reports) {
   return card;
 }
 
+// CPI / DRAP increase and the Sri Lanka rate (owner 31-Dec-2026): the figures the two web monitor tasks e-mail (bah.dashboard_market,
+// migration 16800), side by side. No Excel behind them, so no "Executed" line, Details or Update now.
+const plainTable = (heads, rows, last) => h("div", { class: "dash-table market-table" }, h("table", {},
+  h("thead", {}, h("tr", {}, ...heads.map((t, i) => h("th", { class: i ? "num" : "", text: t })))),
+  h("tbody", {}, ...rows.map((r, n) => h("tr", { class: n === rows.length - 1 ? last : "" }, ...r.map((t, i) => h("td", { class: i ? "num" : "", text: t })))))));
+const marketHead = (title, note) => h("div", { class: "dash-card-head" }, h("h3", { text: title }), h("div", { class: "dash-src" }, h("span", { text: note })));
+function cpiCard(m) {
+  const pc = (v) => `${Number(v).toFixed(2)}%`, now = m.rows[m.rows.length - 1];
+  return h("section", { class: "dash-card" }, marketHead("CPI and DRAP Increase", `Pakistan Bureau of Statistics, ${now.month}`),
+    h("div", { class: "dash-kpis" }, kpiTile("CPI for the month", pc(now.cpi), now.month), kpiTile("Average CPI", pc(now.average), `${m.rows[0].month} to ${now.month}`),
+      kpiTile("DRAP allowable increase", pc(now.drap), "Estimated, 70% of average")),
+    plainTable(["Month", "CPI for the month", "Estimated DRAP allowable increase"], m.rows.map((r) => [r.month, pc(r.cpi), pc(r.drap)]), "now"));
+}
+function lkrCard(m) {
+  const day = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }).replace(/ /g, "-");
+  const rate = (v) => Number(v).toFixed(4), now = m.rows[m.rows.length - 1], first = Math.max(0, m.rows.length - 4);
+  const diff = (n, k) => { if (!n) return "—"; const d = m.rows[n][k] - m.rows[n - 1][k]; return `${d < 0 ? "-" : "+"}${Math.abs(d).toFixed(4)}`; };
+  return h("section", { class: "dash-card" }, marketHead("Sri Lanka Exchange Rate", `Central Bank of Sri Lanka, ${day(now.date)}`),
+    h("div", { class: "dash-kpis" }, kpiTile("TT Buy", rate(now.buy), "LKR per USD"), kpiTile("TT Sell", rate(now.sell), "LKR per USD")),
+    plainTable(["Date", "TT Buy", "Change", "TT Sell", "Change"], m.rows.slice(first).map((r, i) =>
+      [day(r.date), rate(r.buy), diff(first + i, "buy"), rate(r.sell), diff(first + i, "sell")]), "now"));
+}
+function marketCards(list) {
+  const cards = (list || []).filter((m) => m.rows && m.rows.length).map((m) => (m.kind === "cpi" ? cpiCard : lkrCard)(m));
+  return cards.length ? h("div", { class: "dash-wide dash-market" }, ...cards) : null;
+}
+
 function reportCard(rep) {
   if (rep.terms_name || (rep.summaries || []).some((s) => !s.error && s.kind === "payment_terms")) return panelsCard(rep);
   if (/lc margin/i.test(rep.name || "") && !rep.error && (rep.summaries || []).filter((s) => !s.error && !s.kind).length === 2) return panelsCard(rep);
@@ -746,11 +773,12 @@ function reportSummaries() {
     try {
       // Expense Review Cockpit summary (18-Dec-2026): admins + cockpit assignees only; null for everyone else
       const erCard = typeof erDashboardCard === "function" ? erDashboardCard().catch(() => null) : Promise.resolve(null);
+      const market = optionalRpc("dashboard_market", {}, []).then(marketCards).catch(() => null);   // never blocks the reports
       const updates = loadDashUpdates();
       const r = await fetch(`${FN}/dashboard-data`, { method: "POST", body: "{}",
         headers: { apikey: KEY, authorization: `Bearer ${await token()}`, "content-type": "application/json" } });
       await updates;
-      if (r.status === 404) { const er = await erCard; box.replaceChildren(...(er ? [h("div", { class: "dash-grid" }, er)] : [])); return; }
+      if (r.status === 404) { const own = [await erCard, await market].filter(Boolean); box.replaceChildren(...(own.length ? [h("div", { class: "dash-grid" }, ...own)] : [])); return; }
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error("The dashboard figures are not available.");
       const maint = (j.reports || []).filter(maintKind);
@@ -774,6 +802,8 @@ function reportSummaries() {
         prem.el.classList.remove("dash-wide");
         cards.splice(cards.indexOf(prem.el), 1, h("div", { class: "dash-wide dash-duo" }, prem.el, mo.el));
       }
+      const mk = await market;
+      if (mk) cards.push(mk);
       box.replaceChildren(...[ageLead(items), cards.length ? h("div", { class: "dash-grid" }, ...cards) : null].filter(Boolean));
       resumeUpdates(box);
     } catch (x) { box.replaceChildren(h("div", { class: "notice", text: x.message })); }
