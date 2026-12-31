@@ -700,7 +700,7 @@ async function employeeDashboard() {
 // Task name, e-mail settings and schedule only, saved by bah.employee_save_task (the database checks that the caller is
 // an active assignee and accepts nothing else). The report, run target, run mode, status, the administrator's
 // "run on schedule" switch and the assigned employees are shown read-only: only an administrator can change them.
-const MY_FREQS = { standard: [["daily", "Daily"], ["weekly", "Weekly"], ["fortnightly", "Every 14 days"], ["monthly", "Monthly"]],
+const MY_FREQS = { standard: [["daily", "Daily"], ["weekdays", "Monday to Friday"], ["weekly", "Weekly"], ["fortnightly", "Every 14 days"], ["monthly", "Monthly"]],
                    dynamic: [["daily", "Daily"], ["weekdays", "Monday to Friday"], ["weekly", "Weekly"], ["monthly", "Monthly"]], month_end_pack: [["daily", "Daily"], ["weekdays", "Monday to Friday"], ["monthly", "Monthly"]] };
 const MY_KIND = { standard: "Static report", dynamic: "Dynamic report", month_end_pack: "Monthly reporting", web_monitor: "Web monitor" };   // display only
 // Second report of a task (e.g. "Employees with Multiple Assets"): the Asset Codes left out BEFORE assets are counted.
