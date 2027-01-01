@@ -708,7 +708,9 @@ async function smRateDiffView() {
   const out = h("div", {}), kpis = h("div", { class: "kpis" }), alertLine = h("div", { class: "muted" });
   const seg = h("div", { class: "er-seg", role: "group", "aria-label": "Rate difference filter" });
   const setSeg = () => { for (const b of seg.children) b.classList.toggle("on", b.dataset.v === smRdFilter); };
-  let canDecide = false;
+  let canDecide = false, rows = [];
+  const twoPrices = (d) => rows.some((x) => x.id !== d.id && x.kind === "no_rate" && x.status === "open" && x.customer_code === d.customer_code
+    && x.material_code === d.material_code && x.currency === d.currency && x.month === d.month);
   function decide(d, reload) {
     const choice = h("select", { "aria-label": "Rate to use" }, [["", "Pick…"], ["bah", "Hub rate"], ["sap", "SAP rate"]]
       .map(([v, t]) => h("option", { value: v, text: t, selected: (d.status === "resolved_bah" && v === "bah") || (d.status === "resolved_sap" && v === "sap") })));
@@ -727,7 +729,9 @@ async function smRateDiffView() {
   }
   function decision(d) {
     if (d.status === "closed") return h("span", { class: "muted", text: d.closed_reason || "Closed" });
-    if (d.kind === "no_rate") return h("span", { class: "muted", text: "Enter the approved rate in Export Rates Management" });
+    if (d.kind === "no_rate") return smCtx.can_rates
+      ? h("button", { class: "small primary", text: "Add to approved list", onclick: () => smRateAddForm(d, twoPrices(d), load) })
+      : h("span", { class: "muted", text: "A Rate Manager adds the approved rate" });
     const who = d.decided_at ? h("div", { class: "muted", text: `${d.decided_by || "—"} · ${fmt(d.decided_at)}${d.remark ? ` · ${d.remark}` : ""}` }) : null;
     return canDecide ? h("div", {}, decide(d, load), who) : h("div", {}, smEsBadge(SM_RD, d.status), who);
   }
@@ -735,6 +739,7 @@ async function smRateDiffView() {
     out.replaceChildren(h("div", { class: "empty", text: "Loading…" }));
     const res = await smRpc("sm_rate_diff_list", { p_filter: smRdFilter });
     const c = res.counts || {};
+    rows = res.rows || [];
     kpis.replaceChildren(
       erKpi("Open differences", erNum(c.open), "SAP price ≠ approved Hub rate", c.open ? "warn" : null),
       erKpi("No approved rate", erNum(c.no_rate), "Close when the rate is entered", c.no_rate ? "warn" : null),
@@ -772,6 +777,30 @@ async function smRateDiffView() {
         + "(customer + material + currency + month). Free-of-charge and PKR lines are not compared. Until a rate is picked the report uses the SAP value; "
         + "a decision is used from the next run and is not alerted again. A changed approved rate starts the check again." }),
       alertLine, h("div", { class: "er-toolbar" }, seg), out)] };
+}
+
+// Adds the rate of one "No approved rate" item to Export Rates Management (migration 17400); starts with the SAP price.
+function smRateAddForm(d, twoPrices, reload) {
+  const rate = inp(d.sap_rate, { type: "number", step: "0.000001", min: "0" });
+  const remark = inp("", { maxlength: 300, placeholder: "Approval reference or reason" });
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: "Add to approved list" });
+  const close = erModal("Add to approved list",
+    h("p", {}, h("strong", { text: d.material_name || d.material_code }), h("br"), `${smCode(d.material_code)} · ${d.customer_name || ""} (${smCode(d.customer_code)}) · ${smMonthLabel(d.month)}`),
+    h("div", { class: "grid-2" }, field(`Approved rate per unit (${d.currency})`, rate), field("Remarks (optional)", remark)),
+    h("p", { class: "hint", text: `SAP price: ${d.currency} ${smRate(d.sap_rate, 6)}. Later empty months of the financial year get the same rate.`
+      + (twoPrices ? " SAP has more than one price for this material in this month: the other one will show as a difference." : "") }),
+    err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = "";
+    if (!(Number(rate.value) > 0)) { err.textContent = "Enter the rate."; return; }
+    ok.disabled = true;
+    try {
+      const r = await smRpc("sm_rate_diff_add_rate", { p_id: d.id, p_rate: Number(rate.value), p_remark: remark.value.trim() || null });
+      close();
+      erToast(r.differences ? "Rate added. A SAP price differs from it: see Open differences." : "Rate added to the approved list.");
+      reload();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; }
+  });
 }
 
 async function smRateDiffHistory(d) {
