@@ -615,7 +615,7 @@ async function smEsInvoiceDetail(inv) {
       d.history, "No changes since the invoice was first loaded."));
 }
 
-async function smExportSalesPage() {
+async function smEsInvoicesView() {
   await smContext();
   const PAGE = 100;
   const sum = await smRpc("sm_es_summary");
@@ -686,6 +686,116 @@ async function smExportSalesPage() {
       runsOut),
     h("section", { class: "card" }, h("h3", { text: "Export sales invoices (SAP actuals)" }),
       h("div", { class: "er-toolbar" }, seg, search, field("Billing date from", from), field("to", to)), runNote, totals, out, pager)] };
+}
+
+// Two tabs (migration 8700): "Invoices & loads" (Phase 2b) and "Rate differences" (SAP Net Price vs approved Export Rate).
+let smEsTab = "invoices";
+async function smExportSalesPage() {
+  const seg = h("div", { class: "er-seg", role: "group", "aria-label": "Export Sales view" });
+  for (const [v, t] of [["invoices", "Invoices & loads"], ["rates", "Rate differences"]]) {
+    seg.append(h("button", { type: "button", class: `small secondary${smEsTab === v ? " on" : ""}`, "data-v": v, text: t,
+      onclick: () => { if (smEsTab !== v) { smEsTab = v; render(); } } }));
+  }
+  const out = await (smEsTab === "rates" ? smRateDiffView() : smEsInvoicesView());
+  return { actions: out.actions, content: [h("div", { class: "er-toolbar" }, seg), ...out.content] };
+}
+
+// ------------------------------------------------------------------ Rate differences (tab of Export Sales, migration 17300)
+const SM_RD = { open: ["Open", "warn"], resolved_bah: ["Hub rate", "ok"], resolved_sap: ["SAP rate", "ok"], closed: ["Closed", ""] };
+let smRdFilter = "open";
+async function smRateDiffView() {
+  await smContext();
+  const out = h("div", {}), kpis = h("div", { class: "kpis" }), alertLine = h("div", { class: "muted" });
+  const seg = h("div", { class: "er-seg", role: "group", "aria-label": "Rate difference filter" });
+  const setSeg = () => { for (const b of seg.children) b.classList.toggle("on", b.dataset.v === smRdFilter); };
+  let canDecide = false;
+  function decide(d, reload) {
+    const choice = h("select", { "aria-label": "Rate to use" }, [["", "Pick…"], ["bah", "Hub rate"], ["sap", "SAP rate"]]
+      .map(([v, t]) => h("option", { value: v, text: t, selected: (d.status === "resolved_bah" && v === "bah") || (d.status === "resolved_sap" && v === "sap") })));
+    const remark = h("input", { type: "text", maxlength: "300", value: d.remark || "", placeholder: "Remark (optional)", "aria-label": "Remark" });
+    const save = h("button", { class: "small primary", text: "Save" });
+    save.addEventListener("click", async () => {
+      if (!choice.value) { erToast("Pick Hub rate or SAP rate."); return; }
+      save.disabled = true;
+      try {
+        const r = await smRpc("sm_rate_diff_decide", { p_id: d.id, p_choice: choice.value, p_remark: remark.value.trim() || null });
+        erToast(r.outcome === "unchanged" ? "Nothing changed." : "Saved - used from the next Export Sales run.");
+        reload();
+      } catch (e) { erToast(e.message); save.disabled = false; }
+    });
+    return h("div", { class: "actions sm-rd-decide" }, choice, remark, save);
+  }
+  function decision(d) {
+    if (d.status === "closed") return h("span", { class: "muted", text: d.closed_reason || "Closed" });
+    if (d.kind === "no_rate") return h("span", { class: "muted", text: "Enter the approved rate in Export Rates Management" });
+    const who = d.decided_at ? h("div", { class: "muted", text: `${d.decided_by || "—"} · ${fmt(d.decided_at)}${d.remark ? ` · ${d.remark}` : ""}` }) : null;
+    return canDecide ? h("div", {}, decide(d, load), who) : h("div", {}, smEsBadge(SM_RD, d.status), who);
+  }
+  async function load() {
+    out.replaceChildren(h("div", { class: "empty", text: "Loading…" }));
+    const res = await smRpc("sm_rate_diff_list", { p_filter: smRdFilter });
+    const c = res.counts || {};
+    kpis.replaceChildren(
+      erKpi("Open differences", erNum(c.open), "SAP price ≠ approved Hub rate", c.open ? "warn" : null),
+      erKpi("No approved rate", erNum(c.no_rate), "Close when the rate is entered", c.no_rate ? "warn" : null),
+      erKpi("Decided", erNum(c.resolved), "Hub rate or SAP rate picked"),
+      erKpi("Closed", erNum(c.closed), "Rate changed or no longer in SAP"));
+    const a = res.alert || {};
+    alertLine.replaceChildren(`Alert e-mail for new items: ${a.enabled === false ? "off" : `to ${(a.to || []).join(", ") || "—"}`}`
+      + `${(a.cc || []).length ? `, cc ${a.cc.join(", ")}` : ""} (task assignees in BCC). `,
+      res.is_admin ? h("button", { class: "small secondary", text: "Change", onclick: () => smRateAlertForm(a, load) }) : "");
+    canDecide = !!res.can_decide;
+    const cols = [["Month", (d) => smMonthLabel(d.month)],
+      ["Customer", (d) => h("div", {}, d.customer_name || d.customer_code, h("div", { class: "muted" }, smCode(d.customer_code), d.country ? ` · ${d.country}` : ""))],
+      ["Material", (d) => h("div", {}, d.material_name || d.material_code, h("div", { class: "muted" }, smCode(d.material_code)))],
+      ["Cur", (d) => d.currency], ["Qty", (d) => smNum(d.qty, 3)],
+      ["SAP rate", (d) => smRate(d.sap_rate, 6)], ["Hub rate", (d) => smRate(d.bah_rate, 6)],
+      ["SAP value", (d) => smNum(d.sap_value)], ["Hub value", (d) => smNum(d.bah_value)],
+      ["Difference", (d) => (d.bah_value === null || d.bah_value === undefined ? "—"
+        : h("strong", { text: smNum(Number(d.sap_value) - Number(d.bah_value)) }))],
+      ["Invoices", (d) => h("span", { class: "mono", title: (d.billing_docs || []).join(", "),
+        text: (d.billing_docs || []).length > 2 ? `${d.billing_docs.slice(0, 2).join(", ")} +${d.billing_docs.length - 2}` : (d.billing_docs || []).join(", ") || "—" })],
+      ["Status", (d) => (d.kind === "no_rate" && d.status === "open" ? h("span", { class: "badge warn", text: "No approved rate" }) : smEsBadge(SM_RD, d.status))],
+      [canDecide ? "Decision" : "Decided", decision],
+      ["", (d) => (d.kind === "difference" ? h("button", { class: "small secondary", text: "History", onclick: () => smRateDiffHistory(d) }) : null)]];
+    out.replaceChildren(...table(cols, res.rows, { open: "No open rate differences.", no_rate: "Every SAP line has an approved rate.",
+      resolved: "No decisions yet.", closed: "Nothing closed yet.", all: "No rate differences recorded yet." }[smRdFilter]));
+  }
+  for (const [v, t] of [["open", "Open differences"], ["no_rate", "No approved rate"], ["resolved", "Decided"], ["closed", "Closed"], ["all", "All"]]) {
+    seg.append(h("button", { type: "button", class: "small secondary", "data-v": v, text: t, onclick: () => { smRdFilter = v; setSeg(); load(); } }));
+  }
+  setSeg();
+  await load();
+  return { actions: [h("button", { class: "secondary", text: "Refresh", onclick: load })], content: [kpis,
+    h("section", { class: "card" }, h("h3", { text: "SAP price vs approved Hub rate" }),
+      h("p", { class: "hint", text: "Checked after every successful Export Sales load: each SAP line's Net Price against the approved rate in Export Rates Management "
+        + "(customer + material + currency + month). Free-of-charge and PKR lines are not compared. Until a rate is picked the report uses the SAP value; "
+        + "a decision is used from the next run and is not alerted again. A changed approved rate starts the check again." }),
+      alertLine, h("div", { class: "er-toolbar" }, seg), out)] };
+}
+
+async function smRateDiffHistory(d) {
+  const rows = await smRpc("sm_rate_diff_history", { p_id: d.id });
+  erModal(`History · ${d.customer_name || d.customer_code} · ${d.material_name || d.material_code} · ${smMonthLabel(d.month)}`,
+    ...table([["When", (r) => fmt(r.at)], ["Who", (r) => r.actor || "—"], ["From", (r) => (SM_RD[r.old_status] || [r.old_status || "—"])[0]],
+      ["To", (r) => (SM_RD[r.new_status] || [r.new_status])[0]], ["Remark", (r) => r.remark || "—"]], rows, "No decision yet."));
+}
+
+function smRateAlertForm(a, reload) {
+  const on = h("input", { type: "checkbox", checked: a.enabled !== false, "aria-label": "Send the alert" });
+  const to = inp((a.to || []).join(", "), { "aria-label": "To" }), cc = inp((a.cc || []).join(", "), { "aria-label": "CC" });
+  const err = h("div", { class: "error", role: "alert" }), ok = h("button", { class: "primary", text: "Save" });
+  const split = (s) => s.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+  const close = erModal("Rate difference alert e-mail", h("p", { class: "hint", text: "Sent from the own mailbox of the employee whose load it is, after a load that finds NEW open differences or lines without an approved rate. "
+      + "The Export Sales task's assignees are added in BCC automatically." }),
+    h("label", { class: "check" }, on, " Send the alert"), field("To", to), field("CC", cc), err, h("div", { class: "actions" }, ok));
+  ok.addEventListener("click", async () => {
+    err.textContent = ""; ok.disabled = true;
+    try {
+      await smRpc("sm_rate_alert_settings_set", { p_enabled: on.checked, p_to: split(to.value), p_cc: split(cc.value) });
+      close(); erToast("Alert recipients saved."); reload();
+    } catch (e) { err.textContent = e.message; ok.disabled = false; }
+  });
 }
 
 // ------------------------------------------------------------------ menu (me.sm_access set at sign-in)
