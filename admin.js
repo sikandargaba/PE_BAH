@@ -852,12 +852,12 @@ const visibleTask = (id) => !HIDDEN_TASK_IDS.has(id);
 // references exactly one definition of its own type, and the two types are listed and edited separately here.
 // Display labels only (stored report_kind values are unchanged): short enough to keep the Tasks table on one line.
 const REPORT_KIND_LABEL = { web_monitor: "Web monitor", dynamic: "Dynamic report", month_end_pack: "Monthly reporting", expense_review: "Expense review",
-                            export_sales: "Export Sales" };
+                            export_sales: "Export Sales", inventory_production: "Inventory & production" };
 const reportKindTag = (t) => h("span", { class: `badge ${REPORT_KIND_LABEL[t.report_kind] ? "info" : ""}`,
                                          text: REPORT_KIND_LABEL[t.report_kind] || "Static report" });
 const editReport = (t) => t.report_kind === "dynamic" ? editDynamicTask(t.id)
                         : t.report_kind === "month_end_pack" ? editPackTask(t.id)
-                        : t.report_kind === "expense_review" ? editCockpitTask(t.id)
+                        : t.report_kind === "expense_review" || t.report_kind === "inventory_production" ? editCockpitTask(t.id)
                         : t.report_kind === "export_sales" ? editExportSalesTask(t.id)
                         : t.report_kind === "web_monitor" ? editWebTask(t.id) : editTask(t.id);
 let showInactiveTasks = false;                       // Admin > Tasks: inactive tasks hidden unless ticked
@@ -900,11 +900,13 @@ async function adminTasks() {
        t.report_kind === "expense_review"           // the cockpit runs from its own page (Execute Report), never Run Now
          ? h("button", { class: "small", text: "Open cockpit", disabled: t.status !== "active",
                          onclick: () => { tab = "expense_review"; render(); } })
+         : t.report_kind === "inventory_production"         // no run of its own (FOH comes from the cockpit)
+         ? h("button", { class: "small", text: "Open page", disabled: t.status !== "active", onclick: () => { tab = "inventory_production"; render(); } })
          : h("button", { class: "small", text: "Run Now", disabled: t.status !== "active" || t.execution_mode === "scheduled_only",
                          onclick: () => runNow(t) }),
        t.report_kind === "web_monitor" ? h("button", { class: "small secondary", text: "Send test", disabled: t.status !== "active",
          title: "Runs the task now and sends the e-mail only to you, marked [TEST]; nothing is recorded as sent", onclick: () => sendWebTest(t) }) : null,
-       t.report_kind === "expense_review" || t.report_kind === "web_monitor" ? null
+       ["expense_review", "inventory_production", "web_monitor"].includes(t.report_kind) ? null
          : h("button", { class: "small secondary", text: "Excel only", title: "Run Now without any e-mail: the workbook is only stored under Reports",
                          disabled: t.status !== "active" || t.execution_mode === "scheduled_only", onclick: () => runNow(t, true) }))]];
   const showBox = chk(showInactiveTasks);

@@ -208,3 +208,18 @@ th, .dash-kpi-label, .dash-stage-name, .dash-cmp-row.head, .dash-breakdown thead
 .market-table thead th.num { white-space: normal; } .market-table td { white-space: nowrap; }
 .market-table tr.now td { font-weight: 650; color: var(--text); }
 @media (max-width: 480px) { .market-table :is(th, td) { padding: 7px 5px; } }
+
+/* Monthly Inventory & Production (17500): tokens only, so light and dark follow the theme */
+.ip-month { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--muted); } .ip-month select { width: auto; min-width: 110px; }
+.ip-table th.num, .ip-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ip-table .ip-group td { font-weight: 600; color: var(--text-2); background: var(--surface-2); } .ip-table .ip-total td { font-weight: 650; border-top: 1px solid var(--border-strong); }
+.ip-bad { color: var(--bad); } .ip-good { color: var(--ok); } .ip-off { color: var(--muted); text-decoration: line-through; } .ip-left { text-align: left; }
+.ip-notices { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); margin-bottom: var(--s4); } .ip-notices ul { margin: 0; padding-left: 18px; }
+.ip-kpis { margin-bottom: var(--s5); }
+.ip-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--s4); margin-bottom: var(--s5); }
+.ip-chart { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--s4); } .ip-chart figcaption { display: flex; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); }
+.ip-plot { position: relative; } .ip-plot svg { display: block; width: 100%; height: auto; }
+.ip-grid { stroke: var(--border); stroke-width: 1; } .ip-axis { fill: var(--muted); font-size: 11px; } .ip-value { fill: var(--text); font-size: 12px; font-weight: 600; }
+.ip-bar { fill: var(--info); } .ip-bar.on { opacity: .8; } .ip-hit { fill: transparent; outline: none; } .ip-target { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.ip-tip { position: absolute; transform: translate(-50%, calc(-100% - 20px)); padding: 4px 8px; border-radius: var(--r-sm); background: var(--text); color: var(--surface); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; opacity: 0; } .ip-tip.on { opacity: 1; }
+@media (max-width: 640px) { .ip-notices { flex-direction: column; } }

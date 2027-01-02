@@ -239,6 +239,8 @@ async function start() {
   me.xp_access = await api("/rpc/xp_access", { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
   // Inventory & Sales page (administrators, and users who may see such a report; false before migration 13300)
   me.is_access = await api("/rpc/stock_sales_reports", { method: "POST", body: "{}" }).then((v) => Array.isArray(v) && (me.is_admin || v.length > 0)).catch(() => false);
+  // Monthly Inventory & Production ('full' or 'view'; null without access, false before migration 17500)
+  me.ip_access = await api("/rpc/ip_access", { method: "POST", body: "{}" }).then((v) => v === "full" || v === "view").catch(() => false);
   // Email Subscriptions page (administrators and listed users; false before migration 14700)
   me.es_access = await api("/rpc/es_access", { method: "POST", body: "{}" }).then((v) => v === true).catch(() => false);
   const reg = await pendingRegistration();                    // invited accounts: name + usage policy first
@@ -259,7 +261,7 @@ async function openModule(m) {
   if (!key) {
     id = m.slice(5);
     const t = (await api(`/tasks?select=id,report_kind&id=eq.${id}`).catch(() => []))[0];
-    key = t && (t.report_kind === "expense_review" ? "expense_review" : me.is_admin ? "admin_tasks" : "tasks");
+    key = t && (["expense_review", "inventory_production"].includes(t.report_kind) ? t.report_kind : me.is_admin ? "admin_tasks" : "tasks");
   }
   const allowed = key && buildNav().some((n) => Array.isArray(n) && n[0] === key);
   if (allowed) tab = key;
@@ -330,7 +332,7 @@ const ICONS = {
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
 };
 const NAV_ICON = { sap_credentials: "key", profile: "user", admin_invitations: "invite", admin_credentials: "key", admin_vms: "server",
-  admin_system: "clock", admin_audit: "shield", expense_review: "review", export_performance: "bars", inventory_sales: "boxes", sm_customers: "users", sm_vendors: "truck", sm_mapping: "globe", sm_materials: "pill", sm_categories: "tag", sm_product_mrp: "price", sm_clusters: "cluster", sm_rates: "exchange", sm_plan: "target", sm_export: "ship", sm_access: "shield", admin_access: "users", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
+  admin_system: "clock", admin_audit: "shield", expense_review: "review", export_performance: "bars", inventory_sales: "boxes", inventory_production: "bars", sm_customers: "users", sm_vendors: "truck", sm_mapping: "globe", sm_materials: "pill", sm_categories: "tag", sm_product_mrp: "price", sm_clusters: "cluster", sm_rates: "exchange", sm_plan: "target", sm_export: "ship", sm_access: "shield", admin_access: "users", admin_dashboard: "dashboard", dashboard: "dashboard", admin_templates: "templates", admin_dynamic: "layers", admin_month_end: "calendar", admin_tasks: "tasks", tasks: "tasks",
   admin_people: "users", runner: "runner", admin_runs: "history", runs: "history", reports: "reports", notifications: "mail", email_subscriptions: "calendar",
   admin_releases: "releases", admin_runner_mgmt: "runner", admin_settings: "settings" };
 // Trusted Types (CSP require-trusted-types-for 'script'): the ONLY markup this portal ever parses is one of the
@@ -469,7 +471,7 @@ function buildNav() {
   const all = me.is_admin && has(ADMIN_TABS) ? ADMIN_TABS : TABS;
   const base = me.es_access && has(ES_NAV) ? all.flatMap((n) => (n[0] === "notifications" ? [ES_NAV, n] : [n])) : all;
   const master = me.sm_access && has(SM_MASTER_NAV) ? SM_MASTER_NAV : [];
-  const ops = [...(me.sm_access && has(SM_OPS_NAV) ? SM_OPS_NAV : []), ...(me.xp_access && has(XP_NAV) ? XP_NAV : []), ...(me.is_access && has(IS_NAV) ? IS_NAV : []), ...(me.er_access && has(ER_OPS_NAV) ? ER_OPS_NAV : []),
+  const ops = [...(me.sm_access && has(SM_OPS_NAV) ? SM_OPS_NAV : []), ...(me.xp_access && has(XP_NAV) ? XP_NAV : []), ...(me.is_access && has(IS_NAV) ? IS_NAV : []), ...(me.ip_access && has(IP_NAV) ? IP_NAV : []), ...(me.er_access && has(ER_OPS_NAV) ? ER_OPS_NAV : []),
                ...(me.is_admin && has(ADMIN_OPS_NAV) ? ADMIN_OPS_NAV : [])];
   const extra = [...(master.length ? ["Master data", ...master] : []), ...(ops.length ? ["Business operations", ...ops] : [])];
   const at = base.findIndex((n, i) => i > 0 && typeof n === "string");
@@ -492,7 +494,7 @@ async function render() {
   mainArea().append(body);
   if (pwa) pwa.pageShown(tab, body);
   checkSession();
-  const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]) || (me.er_access && ER_VIEWS[tab]) || (me.sm_access && SM_VIEWS[tab]) || (me.xp_access && XP_VIEWS[tab]) || (me.is_access && IS_VIEWS[tab]) || (me.is_admin && SM_ADMIN_VIEWS[tab]) || (me.es_access && ES_VIEWS[tab]);
+  const view = VIEWS[tab] || (me.is_admin && ADMIN_VIEWS[tab]) || (me.er_access && ER_VIEWS[tab]) || (me.sm_access && SM_VIEWS[tab]) || (me.xp_access && XP_VIEWS[tab]) || (me.is_access && IS_VIEWS[tab]) || (me.ip_access && IP_VIEWS[tab]) || (me.is_admin && SM_ADMIN_VIEWS[tab]) || (me.es_access && ES_VIEWS[tab]);
   try {
     const out = await view();
     const paged = !Array.isArray(out);
@@ -1006,7 +1008,7 @@ const VIEWS = {
     const [rows, runners, open, creds] = await Promise.all([
       api("/tasks?select=id,name,description,execution_target,execution_mode,status,report_kind,schedules(frequency,run_time,weekday,month_day,last_day_of_month,anchor_date,status)&order=name")
         .then((r) => r.filter((t) => visibleTask(t.id) && t.status !== "inactive"
-                                     && t.report_kind !== "expense_review")),     // operational tasks only; the cockpit has its own page
+                                     && !["expense_review", "inventory_production"].includes(t.report_kind))),   // operational tasks only; these have their own page
       api(`/runners?select=name,last_seen_at,live_permitted&status=eq.active&employee_id=eq.${me.user_id}`),
       api(`/occurrences?select=id,task_id,status&or=(employee_id.eq.${me.user_id},executor_id.eq.${me.user_id})&status=in.(pending,claimed,waiting_retry)&order=created_at.desc`),
       myCredentialRows().catch(() => null)]);

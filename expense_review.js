@@ -696,7 +696,7 @@ async function erEntryHistory(w) {
 // The cockpit task has no schedule, no e-mail and no Run Now: an administrator only chooses who may use the cockpit
 // (assigned employees) and whether it is active.
 async function editCockpitTask(id) {
-  const [t] = await api(`/tasks?select=id,name,status,assignments(id,employee_id,status)&id=eq.${id}`);
+  const [t] = await api(`/tasks?select=id,name,status,report_kind,assignments(id,employee_id,status)&id=eq.${id}`);
   const asg = t.assignments || [];
   const status = sel(t.status, [["active", "Active"], ["inactive", "Inactive"]]);
   const err = h("div", { class: "error", role: "alert" });
@@ -719,7 +719,8 @@ async function editCockpitTask(id) {
     } catch (x) { err.textContent = x.message; save.disabled = false; }
   });
   mainArea().replaceChildren(h("div", { class: "task-form" },
-    pageHead(`Edit: ${t.name}`, "Who may use the Expense Review Cockpit. Runs are started on the cockpit page only - no schedule, no e-mail."),
+    pageHead(`Edit: ${t.name}`, t.report_kind === "inventory_production" ? "Who may upload, adjust and read. No runs, schedule or e-mail of its own."
+      : "Who may use the Expense Review Cockpit. Runs are started on the cockpit page only - no schedule, no e-mail."),
     h("section", { class: "card form-card" }, h("h2", { text: "1. Status" }), h("div", { class: "grid-2" }, field("Status", status))),
     h("section", { class: "card form-card" }, h("h2", { text: "2. Users with access" }), picker.el,
       h("p", { class: "hint", text: "Administrators always have access." })),
